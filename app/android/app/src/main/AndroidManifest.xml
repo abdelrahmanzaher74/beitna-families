@@ -2,9 +2,9 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-    <!-- http عادي مسموح عشان نسخة التجربة على واي فاي البيت. نسخة النشر عنوانها https جوه التطبيق -->
+    <!-- cleartext بيتحدد في build.gradle.kts: مقفول في أي نسخة عنوانها https -->
     <application
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="${cleartext}"
         android:allowBackup="false"
         android:label="بيتنا للعائلات"
         android:name="${applicationName}"

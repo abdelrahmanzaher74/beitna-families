@@ -4,6 +4,11 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// flutter build apk --dart-define=SERVER=https://...  -> نسخة عنوانها متشفّر، فأندرويد بيمنع أي اتصال من غير تشفير.
+// من غير SERVER: نسخة تجربة بتتصل بلابتوب على واي فاي البيت
+val secure = (project.findProperty("dart-defines") as String?).orEmpty().split(",").filter { it.isNotEmpty() }
+    .any { String(java.util.Base64.getDecoder().decode(it)).startsWith("SERVER=https://") }
+
 android {
     namespace = "com.beitna.families"
     compileSdk = flutter.compileSdkVersion
@@ -27,6 +32,7 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["cleartext"] = (!secure).toString()
     }
 
     buildTypes {
