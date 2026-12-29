@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl
 
 from accounts import App, digest
+from backup import Daily
 from common import ApiError
 
 HERE = Path(__file__).resolve().parent
@@ -44,7 +45,11 @@ def static(web, path):
 def respond(app, web, method, target, headers, raw=b"", ip="?"):
     path, _, query = target.partition("?")
     if method == "GET" and not path.startswith("/api/"):
+        if path == "/privacy" and (HERE / "privacy.html").is_file():
+            return 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache"}, (HERE / "privacy.html").read_bytes()
         return static(web, path)
+    if app.daily:
+        app.daily()
     token = (headers.get("Authorization") or "").removeprefix("Bearer ")
     name = path.removeprefix("/api/")
     try:
@@ -120,13 +125,14 @@ def handler(app, web):
     return H
 
 
-def wsgi(make_app):
+def wsgi(make_app, backups=None):
     box, lock = [], threading.Lock()
 
     def application(env, start):
         with lock:
             if not box:
                 box.append(make_app())
+                box[0].daily = backups and Daily(box[0].folder, backups)
         size = env.get("CONTENT_LENGTH") or "0"
         if not size.isdigit() or int(size) > MAX_BODY:
             code, headers, body = TOO_BIG
@@ -156,8 +162,11 @@ def main():
     ap.add_argument("--data", default=str(HERE / "data"))
     ap.add_argument("--web", default=str(HERE / "web"))
     ap.add_argument("--beta-code")
+    ap.add_argument("--backups", help="فولدر النسخة الاحتياطية اليومية")
     a = ap.parse_args()
-    srv = ThreadingHTTPServer(("0.0.0.0" if a.lan else "127.0.0.1", a.port), handler(App(a.data, a.beta_code), Path(a.web).resolve()))
+    app = App(a.data, a.beta_code)
+    app.daily = a.backups and Daily(a.data, a.backups)
+    srv = ThreadingHTTPServer(("0.0.0.0" if a.lan else "127.0.0.1", a.port), handler(app, Path(a.web).resolve()))
     port = srv.server_address[1]  # --port 0 بيختار بورت فاضي
     print(f"Families server: http://127.0.0.1:{port}", flush=True)
     if a.lan:

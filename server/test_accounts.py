@@ -14,6 +14,7 @@ from wsgiref.util import setup_testing_defaults
 from wsgiref.validate import validator
 
 import accounts
+import backup
 import family
 import server
 from custom import BUILTIN
@@ -322,6 +323,22 @@ class TransportTest(Base):
         self.assertEqual(get("/api/state")[0], 401)
         self.assertEqual(get("/api/login", "POST", b"[1]")[0], 400)
         self.assertEqual(get("/api/login", "POST", b"{bad")[0], 400)
+
+    def test_deleted_words_leave_the_file(self):
+        t = self.signup("omar")["token"]
+        s = self.call("post", {"kind": "message", "text": "SECRET-WORDS"}, t)["state"]
+        fid = self.app.q("SELECT family f FROM users")[0]["f"]
+        self.assertIn(b"SECRET-WORDS", self.app.path(fid).read_bytes())
+        self.call("post_delete", {"id": s["posts"][0]["id"]}, t)
+        self.assertNotIn(b"SECRET-WORDS", self.app.path(fid).read_bytes())
+
+    def test_privacy_page_is_open_to_everyone(self):
+        code, headers, body = server.respond(self.app, None, "GET", "/privacy", {})
+        self.assertEqual((code, headers["Content-Type"]), (200, "text/html; charset=utf-8"))
+        self.assertIn("خصوصية بيانات العيلة", body.decode())
+        # الأرقام المكتوبة للناس هي اللي الكود بيعملها
+        for n in (f"{accounts.SESSION_DAYS} يوم", f"آخر {backup.KEEP}"):
+            self.assertIn(n, body.decode())
 
     def test_wsgi(self):
         app = validator(server.wsgi(lambda: self.app))

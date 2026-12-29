@@ -3,6 +3,7 @@
 تطبيق أندرويد عربي بيرجّع العيلة تتجمع: مين هيتغدى معانا، سؤال كل يوم، لمّات وخروجات، ذكريات، وتذكير بمكالمة اللي بنحبهم. ومعاه تنظيم البيت: الفلوس، التلاجة، الطلبات، الحصص، وأي سيكشن العيلة تعمله بنفسها.
 
 - **الخطة والأولويات:** [docs/PLAN.md](docs/PLAN.md)
+- **تشغيله على النت:** [docs/HOSTING.md](docs/HOSTING.md)
 - `server/`: السيرفر، Python من غير أي مكتبات خارجية. كل عيلة بياناتها في ملف لوحدها.
 - `app/`: تطبيق Flutter.
 
@@ -13,6 +14,12 @@ cd server
 python server.py            # على الجهاز ده بس: http://127.0.0.1:8770
 python server.py --lan      # يفتح للموبايلات اللي على نفس الواي فاي
 python run_tests.py         # كل اختبارات السيرفر
+python demo.py demo-data    # عيلة تجريبية جاهزة، وبعدها: python server.py --data demo-data
+
+cd app
+flutter test                       # بيدوس على كل زرار في كل شاشة. محتاج python على الجهاز
+flutter test tool/make_icons.dart  # بيرسم الأيقونات من جديد
+flutter build apk --release --no-shrink
 ```
 
 ## قواعد ماتتكسرش

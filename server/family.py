@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY, student INTEGER, amo
 CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY, sender INTEGER, target INTEGER, kind TEXT, text TEXT, done_by INTEGER, at INTEGER);
 CREATE TABLE IF NOT EXISTS replies(post INTEGER, user INTEGER, answer TEXT, PRIMARY KEY(post, user));
 CREATE TABLE IF NOT EXISTS shopping(id INTEGER PRIMARY KEY, name TEXT, user INTEGER, done INTEGER DEFAULT 0, at INTEGER);
-CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, user INTEGER, title TEXT, body TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, user INTEGER, title TEXT, body TEXT, at INTEGER, urgent INTEGER);
 """
 
 
@@ -52,6 +52,7 @@ class FamilyData(Bond, Custom):
         self.db.row_factory = sqlite3.Row
         # مسح الصور يرجّع المساحة. لازم قبل أول جدول
         self.db.execute("PRAGMA auto_vacuum=FULL")
+        self.db.execute("PRAGMA secure_delete=ON")  # اللي بيتمسح بيتمسح من الملف نفسه، مش من الشاشة بس
         # كتابة واحدة بدل واحدة لكل جدول
         self.db.executescript("BEGIN;" + SCHEMA + SECTION_SCHEMA + BOND_SCHEMA + "COMMIT;")
         with self.db:
@@ -156,13 +157,14 @@ class FamilyData(Bond, Custom):
             out.append(r)
         return sorted(out, key=lambda r: (len(r["missing"]) / max(1, len(r["ingredients"])), r["name"]))
 
-    def notify(self, members, sender, target, title, body):
+    def notify(self, members, sender, target, title, body, urgent=False):
+        """urgent: بيوصل حتى للي قاعد من غير موبايلات"""
         for m in members:
             if m["id"] != sender and target in (None, m["id"]):
-                self.x("INSERT INTO notifications(user,title,body,at) VALUES(?,?,?,?)", m["id"], title, body, ts())
+                self.x("INSERT INTO notifications(user,title,body,at,urgent) VALUES(?,?,?,?,?)", m["id"], title, body, ts(), int(urgent))
 
     def notifications(self, uid, after):
-        return {"items": self.q("SELECT id,title,body FROM notifications WHERE user=? AND id>? ORDER BY id LIMIT 30", uid, after),
+        return {"items": self.q("SELECT id,title,body,urgent FROM notifications WHERE user=? AND id>? ORDER BY id LIMIT 30", uid, after),
                 "last": self.q("SELECT COALESCE(MAX(id),0) n FROM notifications")[0]["n"]}
 
     def tick(self, members):
@@ -315,7 +317,7 @@ class FamilyData(Bond, Custom):
 
     def do_post(self, u, d, lv, members):
         kind = str(d.get("kind"))
-        titles = {"lunch": "الغدا النهاردة 🍲", "request": f"{u['name']}: طلب منك", "message": u["name"], "out": f"{u['name']}: نازل 🛍️"}
+        titles = {"lunch": "الغدا النهاردة 🍲", "request": f"{u['name']}: طلب منك", "message": u["name"], "out": f"{u['name']}: هنزل أشتري 🛍️"}
         if kind not in titles:
             raise ApiError("نوع الرسالة مش معروف")
         if kind == "lunch" and lv["meals"] < EDIT:

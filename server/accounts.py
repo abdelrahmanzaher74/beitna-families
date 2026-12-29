@@ -74,6 +74,7 @@ class App:
     def __init__(self, folder, beta_code=None):
         self.folder = Path(folder)
         (self.folder / "families").mkdir(parents=True, exist_ok=True)
+        self.daily = None  # النسخة الاحتياطية اليومية، لو السيرفر اشتغل بيها
         self.beta_code = beta_code  # لو موجود: عمل عيلة جديدة محتاج كود التجربة
         self.db = sqlite3.connect(self.folder / "main.db", check_same_thread=False, timeout=15)
         self.db.row_factory = sqlite3.Row
@@ -81,6 +82,7 @@ class App:
         self.limit = Limiter()
         self.open = collections.OrderedDict()
         self.seen = collections.OrderedDict()  # آخر رد اتبعت لكل عضو
+        self.db.execute("PRAGMA secure_delete=ON")
         self.db.executescript("BEGIN;" + SCHEMA + "COMMIT;")
 
     def close(self):
@@ -424,7 +426,7 @@ class App:
             fam = self.data(u["family"])
             mine = fam.levels(u["id"])
             if any(v > mine[k] for k, v in fam.levels(t["id"]).items()):
-                raise ApiError("العضو ده معاه صلاحيات مش معاك. صاحب العيلة بس اللي يطلّع له كود", 403)
+                raise ApiError("العضو ده معاه صلاحيات مش معاك. صاحب العيلة بس اللي يطلّع الكود", 403)
         code = new_code(3)
         self.x("INSERT OR REPLACE INTO resets VALUES(?,?,?)", t["id"], code_digest(code), int(time.time()) + DAY)
         return {"code": code, "username": t["username"]}
