@@ -4,6 +4,8 @@
 
 **Beitna** ("our home") is an Arabic family app that measures success by how often the family sits down together, not by screen time. The Android app is built with Flutter, and the server is plain Python with no third-party packages.
 
+<a href="https://abdelrahmanzaher74.github.io/beitna/"><img src="docs/watch-video.svg" height="48" alt="Watch the video"></a>
+
 ![Home, Mum's corner and the children's overview](docs/shots/home.png)
 
 ![Map and zones, the child's own location page, and a son's corner](docs/shots/location.png)
