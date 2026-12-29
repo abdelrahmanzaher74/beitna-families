@@ -40,7 +40,7 @@ docs/         Product plan and hosting guide (Arabic)
 
 ## Run it
 
-The server needs Python 3.10 or later. The app needs a Flutter version that includes Dart 3.13.1 or later.
+The server has nothing to install beyond Python itself, and has been run on Python 3.13 and 3.14. The app needs a Flutter version that includes Dart 3.13.1 or later.
 
 ```bash
 git clone https://github.com/abdelrahmanzaher74/beitna-families.git
