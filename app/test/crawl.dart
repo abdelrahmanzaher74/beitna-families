@@ -56,9 +56,13 @@ Future<void> prepare() async {
   await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
 }
 
-/// سيرفر بيوافق على كل حاجة، عشان نشوف الشاشات اللي بعد «حفظ». الرفض والغلط بيتجربوا في server_test.
+/// طلبات بعتها التطبيق والسيرفر الحقيقي مايعرفهاش
+final strangers = <String>{};
+
+/// سيرفر بيوافق على كل طلب السيرفر الحقيقي يعرفه، عشان نشوف الشاشات اللي بعد «حفظ». الرفض والغلط بيتجربوا في server_test.
 MockClient yes(String? who) => MockClient((q) async {
       final name = q.url.path.split('/').last;
+      if (q.method == 'POST' && !states['requests'].contains(name)) strangers.add(name);
       final Json out = switch (name) {
         'info' => {'app': 'beitna-families', 'beta': true},
         'state' => who == null ? states['new'] : {'same': true},
@@ -74,9 +78,9 @@ MockClient yes(String? who) => MockClient((q) async {
       return http.Response.bytes(utf8.encode(jsonEncode(out)), 200);
     });
 
-Future<void> as(String? who, Future<void> Function() body) async {
+Future<void> as(String? who, Future<void> Function() body, {MockClient? server}) async {
   try {
-    await http.runWithClient(body, () => yes(who));
+    await http.runWithClient(body, () => server ?? yes(who));
   } finally {
     timeDilation = 1;
   }
@@ -90,7 +94,7 @@ Future<Store> start(WidgetTester t, String? who, {double width = 360, double tex
   timeDilation = .02; // الحركات بتخلص في لقطة
   addTearDown(t.view.reset);
   addTearDown(t.platformDispatcher.clearAllTestValues);
-  SharedPreferences.setMockInitialValues({'base': 'http://127.0.0.1:1', if (who != null) ...{'token': 'x', 'state-3': jsonEncode(states[who])}});
+  SharedPreferences.setMockInitialValues({'base': 'http://127.0.0.1:1', if (who != null) ...{'token': 'x', 'state-4': jsonEncode(states[who])}});
   // الموبايل بيقول مسموح، والمكان وسط القاهرة
   t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       wherePhone, (c) async => switch (c.method) { 'ask' => 'yes', 'now' => {'lat': 30.0444, 'lng': 31.2357, 'acc': 20}, _ => null });
@@ -140,6 +144,7 @@ class Crawl {
     await t.pumpAndSettle();
     final error = t.takeException();
     if (error != null) fail('$who: $name\n$error');
+    if (strangers.isNotEmpty) fail('$who: $name\nالسيرفر مايعرفش الطلب ده: $strangers');
   }
 
   bool inTabBar(Element e) => e.findAncestorWidgetOfExactType<TabBar>() != null;

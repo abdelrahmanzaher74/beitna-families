@@ -11,7 +11,11 @@ import 'notifs.dart';
 typedef Json = Map<String, dynamic>;
 
 /// آخر رد محفوظ على الموبايل. زوّد الرقم لو شكل الرد اتغير، عشان النسخة الجديدة ماتقراش القديم.
-const _cache = 'state-3';
+const _cache = 'state-4';
+
+/// رقم الاتفاق مع السيرفر، زي API في server/common.py. السيرفر الأقدم مش هيعرف كل زراير النسخة دي
+const serverNeeds = 2;
+const oldServerSays = 'السيرفر نسخة قديمة، وفيه زراير مش هتشتغل. لو شغال من لابتوب، اقفل شباكه وافتحه تاني';
 
 /// عنوان السيرفر جوه التطبيق نفسه: flutter build apk --dart-define=SERVER=https://...
 /// لو فاضي (نسخة تجربة) التطبيق بيسأل عنه.
@@ -101,6 +105,7 @@ class Store extends ChangeNotifier {
 
   Json get me => state!['me'] as Json;
   int get myId => state?['me']['id'] ?? 0;
+  bool get oldServer => state != null && (state!['api'] ?? 1) < serverNeeds;
   bool get isOwner => me['role'] == 'owner';
   bool get isManager => me['role'] != 'member';
   List<Json> list(String k) => List<Json>.from(state?[k] ?? const []);
@@ -237,7 +242,13 @@ class Store extends ChangeNotifier {
 
   Future<Json> act(String name, [Json body = const {}]) async {
     _writes++;
-    final r = await apiCall(base!, name, token: token, body: body);
+    final Json r;
+    try {
+      r = await apiCall(base!, name, token: token, body: body);
+    } on ApiException catch (e) {
+      if (e.code == 404 && oldServer) throw ApiException(oldServerSays, 404);
+      rethrow;
+    }
     _writes++;
     if (r['gone'] == true) {
       await _clear();

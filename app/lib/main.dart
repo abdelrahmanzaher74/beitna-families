@@ -137,6 +137,7 @@ class _ShellState extends State<Shell> {
       (name: 'العيلة', title: s.map('family')['name'] ?? 'العيلة', off: Icons.groups_outlined, on: Icons.groups_rounded, badge: 0, page: FamilyPage(s)),
     ];
     final now = tabs[tab], title = now.title;
+    final strip = s.offline ? 'مش واصل للسيرفر. اللي قدامك آخر نسخة محفوظة' : s.oldServer ? oldServerSays : null;
     // أيقونات الساعة والبطارية فوق السما: بيضا بالليل وغامقة بالنهار
     final light = title == null && skyAt(hourOf(DateTime.now())).dark;
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -148,12 +149,12 @@ class _ShellState extends State<Shell> {
             : AppBar(toolbarHeight: 64, titleSpacing: 20, title: FittedBox(fit: BoxFit.scaleDown, child: Text(title, style: sign.copyWith(fontSize: 30)))),
         body: now.page,
         bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (s.offline)
+          if (strip != null)
             Container(
                 width: double.infinity,
                 color: ink,
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: const Text('مش واصل للسيرفر. اللي قدامك آخر نسخة محفوظة', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 14))),
+                child: Text(strip, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 14))),
           NavigationBar(
             selectedIndex: tab,
             onDestinationSelected: goTo,

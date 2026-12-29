@@ -2,12 +2,13 @@
 
 python demo.py --run --open        -> فرجة سريعة: بيشغّل السيرفر عليها ويفتح المتصفح، وبتتمسح لما يقفل
 python demo.py فولدر_جديد          -> بيانات تشتغل مع: server.py --data فولدر_جديد
-python demo.py --states ملف.json   -> رد السيرفر لكل واحد (بيستخدمه اختبار التطبيق)
+python demo.py --states ملف.json   -> رد السيرفر لكل واحد، وأسامي كل الطلبات اللي يعرفها (لاختبار التطبيق)
 
 الأسماء خيالية. الباسورد هنا معروف لأي حد يفتح الريبو، فماتشغّلهاش على سيرفر عليه ناس بجد.
 """
 import datetime as dt
 import json
+import socket
 import sys
 import tempfile
 from pathlib import Path
@@ -15,6 +16,7 @@ from unittest import mock
 
 import accounts
 import common
+import family
 import server
 
 PASSWORD = "demo-family-tree"
@@ -110,7 +112,8 @@ class Demo:
             call("laila", "entry_save", section=trip, title=title)
         call("mona", "entry_save", section=notes, title="السباك (أ. حسن)", note="0100 000 0000\nبيشتغل بعد 5. آخر مرة صلّح سخان المطبخ.")
         for name, parts in (("كشري", ["رز", "عدس", "مكرونة", "بصل", "صلصة"]), ("مكرونة بشاميل", ["مكرونة", "لبن", "دقيق", "لحمة مفرومة"]),
-                            ("شوربة عدس", ["عدس", "بصل", "جزر"])):
+                            ("شوربة عدس", ["عدس", "بصل", "جزر"]), ("رز بالفراخ", ["رز", "فراخ", "بصل"]),
+                            ("مكرونة بالصلصة", ["مكرونة", "صلصة", "توم"]), ("ملوخية بالفراخ", ["ملوخية", "فراخ", "توم"])):
             call("mona", "recipe_save", name=name, ingredients=parts)
         for name, slots, fee in (("سارة", [(1, "17:00"), (4, "17:00")], 300), ("كريم", [(d, "19:30") for d in range(1, 8)], 250)):
             call("mona", "student_save", name=name, slots=[{"day": d, "time": t} for d, t in slots], fee=fee, every_days=30, due=self.ahead(20), notes="")
@@ -227,7 +230,12 @@ def run(options):
             d.life()
         d.app.close()
         print(f"Sign in as demo_omar (owner), demo_mona, demo_yousef or demo_laila. Password: {PASSWORD}", flush=True)
-        server.main(["--data", folder, "--port", "8771", *options])
+        try:
+            socket.create_server(("127.0.0.1", 8771)).close()
+            port = "8771"
+        except OSError:  # شباك قديم لسه مفتوح: الجديد يفتح جنبه على عنوان تاني بدل ما يرفض
+            port = "0"
+        server.main(["--data", folder, "--port", port, *options])
 
 
 def main():
@@ -246,7 +254,9 @@ def main():
         d.life()
         if states:
             d.t["new"] = d.call(None, "signup", family="عيلة جديدة", name="نور", username="demo_nour", password=PASSWORD, sections=[])["token"]
-            Path(sys.argv[2]).write_text(json.dumps({who: d.state(who) for who in d.t}, ensure_ascii=False), "utf-8")
+            out = {who: d.state(who) for who in d.t}
+            out["requests"] = sorted({*family.ACTIONS, *accounts.App.MANAGE, *accounts.App.PUBLIC})
+            Path(sys.argv[2]).write_text(json.dumps(out, ensure_ascii=False), "utf-8")
     d.app.close()
     if states:
         for f in folder.iterdir():

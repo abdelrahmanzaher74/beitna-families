@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from common import DAY, ApiError, integer, text, today, ts
+from common import API, DAY, ApiError, integer, text, today, ts, unknown
 from family import FamilyData
 from people import KIDS, PARENTS, relation, say
 
@@ -274,7 +274,7 @@ class App:
         fam, members = self.data(u["family"]), self.members(u["family"])
         fam.tick(members)
         with fam.reading():
-            s = fam.state(u["id"], members)
+            s = {"api": API, **fam.state(u["id"], members)}
             manager = u["role"] != "member"
             s["me"] = {k: u[k] for k in ("id", "name", "role", "username", "relation")}
             if u["role"] == "owner":
@@ -321,7 +321,7 @@ class App:
             return {"memories": fam.memories("day<? OR (day=? AND id<?)", day, day, mid)}
         if name == "photo":
             return fam.photo(integer(args, "id"))
-        raise ApiError("طلب مش معروف", 404)
+        raise unknown()
 
     MANAGE = {"family_rename", "invite_create", "invite_cancel", "member_levels", "member_role", "member_relation", "member_reset",
               "member_remove", "transfer", "password_change", "recovery_new", "account_delete", "family_delete", "logout", "rename_me", "book_link"}

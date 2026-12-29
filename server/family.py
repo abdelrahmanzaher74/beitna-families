@@ -7,7 +7,7 @@ import sqlite3
 
 import common
 from bond import BOND_ACTIONS, BOND_SCHEMA, Bond
-from common import DAY, ApiError, advance, date, integer, midnight, number, text, today, ts
+from common import DAY, ApiError, advance, date, integer, midnight, number, text, today, ts, unknown
 from custom import BUILTIN, EDIT, SECTION_ACTIONS, SECTION_SCHEMA, Custom
 from groceries import key, parse, place_for
 from parents import PARENT_ACTIONS, PARENT_SCHEMA, Parents
@@ -193,7 +193,7 @@ class FamilyData(Bond, Custom, Places, Parents, People):
     # ---------- الأفعال ----------
     def act(self, me, members, name, d):
         if name not in ACTIONS:
-            raise ApiError("طلب مش معروف", 404)
+            raise unknown()
         need = ACTIONS[name]
         lv = self.levels(me["id"])
         if need and lv.get(need[0], 0) < need[1]:

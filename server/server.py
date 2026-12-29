@@ -19,7 +19,7 @@ from urllib.parse import parse_qsl
 
 from accounts import App, digest
 from backup import Daily
-from common import ApiError
+from common import API, ApiError, unknown
 from pages import page
 
 HERE = Path(__file__).resolve().parent
@@ -69,7 +69,7 @@ def respond(app, web, method, target, headers, raw=b"", ip="?"):
     try:
         if method == "GET":
             if name == "info":
-                out = {"app": "beitna-families", "beta": bool(app.beta_code)}
+                out = {"app": "beitna-families", "api": API, "beta": bool(app.beta_code)}
             else:
                 with app.lock:
                     out = app.get(token, name, dict(parse_qsl(query)))
@@ -93,7 +93,7 @@ def respond(app, web, method, target, headers, raw=b"", ip="?"):
             else:
                 out = app.act(token, name, {"_token": digest(token)} if name == "logout" else d)
         else:
-            raise ApiError("طلب مش معروف", 404)
+            raise unknown()
         code = 200
     except ApiError as e:
         code, out = e.code, {"error": str(e)}

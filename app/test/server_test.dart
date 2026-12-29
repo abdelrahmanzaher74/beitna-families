@@ -48,6 +48,7 @@ void main() {
     expect((a.me['name'], a.isOwner, a.recovery != null, a.prefs.getString('recovery') != null), ('عمر', true, true, true));
     await a.recoverySaved();
     expect(a.prefs.getString('recovery'), isNull);
+    expect(a.oldServer, isFalse);
 
     final code = (await a.act('invite_create', {'label': 'منى', 'levels': {'money': 1}}))['code'];
     final b = await phone();
@@ -92,7 +93,7 @@ void main() {
     // عمر شالها: موبايلها بيخرج لوحده وبيمسح النسخة المحفوظة
     await a.act('member_remove', {'user': b.myId});
     await b.refresh();
-    expect((b.token, b.state, b.prefs.getString('state-3')), (null, null, null));
+    expect((b.token, b.state, b.prefs.getString('state-4')), (null, null, null));
 
     // باسورد جديد: الجلسة بتتجدد من غير خروج
     await a.act('password_change', {'confirm': pw, 'password': '$pw-2'});

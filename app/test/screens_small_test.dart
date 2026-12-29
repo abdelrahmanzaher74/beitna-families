@@ -1,7 +1,11 @@
 // موبايل صغير وخط كبير، وعضو صلاحياته قليلة، وشاشات الدخول
+import 'dart:convert';
+
 import 'package:beitna/store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'crawl.dart';
 
@@ -40,6 +44,26 @@ void main() {
           await t.pumpWidget(const SizedBox());
         }
       }));
+
+  testWidgets('سيرفر أقدم من التطبيق: بنقول السبب، مش «طلب مش معروف»', (t) async {
+    // رد السيرفر القديم على أي زرار جديد
+    final old = MockClient((q) async => q.method == 'GET'
+        ? http.Response('{"same": true}', 200)
+        : http.Response.bytes(utf8.encode('{"error": "طلب مش معروف"}'), 404));
+    await as('omar', () => start(t, 'omar'));
+    expect(find.text(oldServerSays), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    states['old'] = {...states['omar'] as Json}..remove('api');
+    await as('old', () async {
+      await start(t, 'old');
+      expect(find.text(oldServerSays), findsOneWidget);
+      await t.tap(find.text('موافقة').first);
+      await t.pump();
+      await t.pump();
+      expect(find.text('طلب مش معروف'), findsNothing);
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text(oldServerSays)), findsOneWidget);
+    }, server: old);
+  });
 
   testWidgets('صور', skip: shots == null, (t) => as('omar', () async {
         await start(t, 'omar', width: 390, height: 1500);

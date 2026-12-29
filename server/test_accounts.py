@@ -16,6 +16,7 @@ from wsgiref.validate import validator
 
 import accounts
 import backup
+import common
 import family
 import server
 from custom import BUILTIN
@@ -445,6 +446,16 @@ class JunkSecondTest(JunkBase):
 class JunkThirdTest(JunkBase):
     def test(self):
         self.throw_junk(2)
+
+
+class AgreementTest(Base):
+    def test_app_and_server_share_a_number(self):
+        self.assertEqual({self.call("info")["api"], self.state(self.signup("omar")["token"])["api"]}, {common.API})
+        app = Path(__file__).resolve().parent.parent / "app/lib/store.dart"
+        self.assertIn(f"const serverNeeds = {common.API};", app.read_text("utf-8"))
+        names = sorted({*family.ACTIONS, *accounts.App.MANAGE, *accounts.App.PUBLIC})
+        self.assertEqual((common.API, accounts.digest(names)[:8]), (2, "a20a08df"),
+                         "الطلبات اتغيرت: زوّد API في common.py وserverNeeds في store.dart، وحط الرقم والبصمة الجداد هنا")
 
 
 class OddRequestsTest(Base):

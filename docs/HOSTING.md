@@ -29,7 +29,7 @@
 
 4. شغّل Force HTTPS، وبعدها Reload.
 5. اتأكد من العناوين دي في المتصفح:
-   - `/api/info` لازم يرد `{"app": "beitna-families", "beta": true}`
+   - `/api/info` لازم يرد `{"app": "beitna-families", "api": 2, "beta": true}`
    - `/privacy` لازم تفتح صفحة الخصوصية، و`/delete` صفحة مسح الحساب
 
 السيرفر بيشتغل بتوقيت القاهرة لوحده. لبلد تاني ضيف `zone="Asia/Kuwait"` مثلًا بعد `backups`.
