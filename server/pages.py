@@ -52,11 +52,11 @@ document.getElementById('print').onclick = async function () {
 """
 
 
-def headers(script="'none'", more="", kind="text/html; charset=utf-8", cache="no-store"):
+def headers(script="'none'", more="", kind="text/html; charset=utf-8", cache="no-store", form="'none'"):
     return {"Content-Type": kind, "Cache-Control": cache, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
             "X-Robots-Tag": "noindex",
             "Content-Security-Policy": f"default-src 'none'; style-src 'unsafe-inline'; script-src {script}; {more}"
-                                       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}
+                                       f"base-uri 'none'; form-action {form}; frame-ancestors 'none'"}
 
 
 def page(app, path):

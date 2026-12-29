@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 import accounts
+import admin
 import common
 import family
 import server
@@ -228,7 +229,9 @@ def run(options):
         d = Demo(folder)
         with mock.patch.object(common, "now", lambda: d.clock):
             d.life()
+        admin.set_password(d.app, PASSWORD)
         d.app.close()
+        print("Admin page: add /admin to the address below. Same password.", flush=True)
         print(f"Sign in as demo_omar (owner), demo_mona, demo_yousef or demo_laila. Password: {PASSWORD}", flush=True)
         try:
             socket.create_server(("127.0.0.1", 8771)).close()

@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl
 
+import admin
 from accounts import App, digest
 from backup import Daily
 from common import API, ApiError, unknown
@@ -57,6 +58,11 @@ def broken(where, e):
 
 def respond(app, web, method, target, headers, raw=b"", ip="?"):
     path, _, query = target.partition("?")
+    if path == "/admin":
+        try:
+            return admin.page(app, method, headers, raw, ip) or static(web, path)
+        except Exception as e:
+            return reply(*broken("admin", e))
     if method == "GET" and not path.startswith("/api/"):
         try:
             return page(app, path) or static(web, path)
@@ -91,7 +97,7 @@ def respond(app, web, method, target, headers, raw=b"", ip="?"):
             if name in app.PUBLIC:
                 out = getattr(app, name)(d, ip)
             else:
-                out = app.act(token, name, {"_token": digest(token)} if name == "logout" else d)
+                out = app.act(token, name, {**d, "_token": digest(token)} if name in ("logout", "push_token") else d)
         else:
             raise unknown()
         code = 200
@@ -100,6 +106,26 @@ def respond(app, web, method, target, headers, raw=b"", ip="?"):
     except Exception as e:
         code, out = broken(path, e)
     return reply(code, out, headers.get("Accept-Encoding") or "")
+
+
+def after(app):
+    """شغل بيستنى لحد ما الرد يوصل، عشان اللي داس على الزرار مايستناش Google"""
+    try:
+        app.wake_up()
+    except Exception as e:
+        broken("push", e)
+
+
+class Body(list):
+    """رد الاستضافة. close بتتنادى بعد ما الرد كله يتبعت (PEP 3333)، والاستضافة المجانية مفيهاش threads"""
+
+    def __init__(self, body, app=None):
+        super().__init__([body])
+        self.app = app
+
+    def close(self):
+        if self.app:
+            after(self.app)
 
 
 TOO_BIG = reply(413, {"error": "الطلب كبير"})
@@ -123,6 +149,7 @@ def handler(app, web):
 
         def do_GET(self):
             self.send(*respond(app, web, "GET", self.path, self.headers, ip=self.client_address[0]))
+            after(app)
 
         def do_POST(self):
             size = self.headers.get("Content-Length") or "0"
@@ -130,6 +157,7 @@ def handler(app, web):
                 self.close_connection = True
                 return self.send(*TOO_BIG)
             self.send(*respond(app, web, "POST", self.path, self.headers, self.rfile.read(int(size)), self.client_address[0]))
+            after(app)
 
     return H
 
@@ -152,11 +180,11 @@ def wsgi(make_app, backups=None, zone="Africa/Cairo"):
         else:
             target = env.get("PATH_INFO", "/") + "?" + env.get("QUERY_STRING", "")
             ip = env.get("HTTP_X_REAL_IP") or env.get("REMOTE_ADDR") or "?"
-            asked = {"Authorization": env.get("HTTP_AUTHORIZATION"), "Accept-Encoding": env.get("HTTP_ACCEPT_ENCODING")}
+            asked = {"Authorization": env.get("HTTP_AUTHORIZATION"), "Accept-Encoding": env.get("HTTP_ACCEPT_ENCODING"), "Cookie": env.get("HTTP_COOKIE")}
             code, headers, body = respond(box[0], None, env["REQUEST_METHOD"], target, asked,
                                           env["wsgi.input"].read(int(size)) if int(size) else b"", ip)
         start(f"{code} {HTTPStatus(code).phrase}", [*headers.items(), ("Content-Length", str(len(body)))])
-        return [body]
+        return Body(body, box[0])
 
     return application
 

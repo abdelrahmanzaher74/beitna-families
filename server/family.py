@@ -49,8 +49,9 @@ CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, u
 class FamilyData(Bond, Custom, Places, Parents, People):
     serial = itertools.count()
 
-    def __init__(self, path):
+    def __init__(self, path, wake=None):
         self.id = next(FamilyData.serial)
+        self.wake = set() if wake is None else wake
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=15)
         self.db.row_factory = sqlite3.Row
         # مسح الصور يرجّع المساحة. لازم قبل أول جدول
@@ -165,9 +166,13 @@ class FamilyData(Bond, Custom, Places, Parents, People):
 
     def notify(self, members, sender, target, title, body, urgent=False):
         """urgent: بيوصل حتى للي قاعد من غير موبايلات"""
+        on = not urgent and self.quiet_now()
+        still = {r["user"] for r in self.q("SELECT user FROM quiet_in WHERE quiet=?", on["id"])} if on else ()
         for m in members:
             if m["id"] != sender and target in (None, m["id"]):
                 self.x("INSERT INTO notifications(user,title,body,at,urgent) VALUES(?,?,?,?,?)", m["id"], title, body, ts(), int(urgent))
+                if m["id"] not in still:
+                    self.wake.add(m["id"])
 
     def notifications(self, uid, after):
         return {"items": self.q("SELECT id,title,body,urgent FROM notifications WHERE user=? AND id>? ORDER BY id LIMIT 30", uid, after),

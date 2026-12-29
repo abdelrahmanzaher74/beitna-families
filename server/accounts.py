@@ -23,11 +23,12 @@ LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS families(id TEXT PRIMARY KEY, name TEXT, at INTEGER);
-CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, family TEXT, username TEXT UNIQUE, name TEXT, role TEXT, salt TEXT, pw TEXT, at INTEGER, relation TEXT);
-CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER, at INTEGER);
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, family TEXT, username TEXT UNIQUE, name TEXT, role TEXT, salt TEXT, pw TEXT, at INTEGER, relation TEXT, seen TEXT);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER, at INTEGER, push TEXT);
 CREATE TABLE IF NOT EXISTS invites(id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, family TEXT, label TEXT, role TEXT, levels TEXT, by INTEGER, expires INTEGER, relation TEXT);
 CREATE TABLE IF NOT EXISTS resets(user INTEGER PRIMARY KEY, code TEXT, expires INTEGER);
 CREATE TABLE IF NOT EXISTS recovery(user INTEGER PRIMARY KEY, code TEXT);
+CREATE TABLE IF NOT EXISTS admin(salt TEXT, pw TEXT);
 """
 
 
@@ -77,6 +78,9 @@ class App:
         (self.folder / "families").mkdir(parents=True, exist_ok=True)
         self.books = {}  # لينكات كتاب العيلة: بصمة الكود -> (العضو، السنة، بيخلص إمتى). في الذاكرة بس
         self.daily = None  # النسخة الاحتياطية اليومية، لو السيرفر اشتغل بيها
+        self.push = None  # الإشعارات الفورية (push.py)، لو فيه مشروع Firebase
+        self.wake = set()  # اللي جالهم إشعار في الطلب ده، وموبايلاتهم لسه ماتنبهتش
+        self.admins = {}  # اللي داخل صفحة الإدارة: بصمة التذكرة -> بتخلص إمتى
         self.beta_code = beta_code  # لو موجود: عمل عيلة جديدة محتاج كود التجربة
         self.db = sqlite3.connect(self.folder / "main.db", check_same_thread=False, timeout=15)
         self.db.row_factory = sqlite3.Row
@@ -86,9 +90,9 @@ class App:
         self.seen = collections.OrderedDict()  # آخر رد اتبعت لكل عضو
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.executescript("BEGIN;" + SCHEMA + "COMMIT;")
-        for t in ("users", "invites"):  # داتا من قبل ما يبقى فيه ماما وبابا
-            if "relation" not in [c["name"] for c in self.q(f"PRAGMA table_info({t})")]:
-                self.x(f"ALTER TABLE {t} ADD COLUMN relation TEXT")
+        for t, col in (("users", "relation"), ("invites", "relation"), ("users", "seen"), ("sessions", "push")):  # داتا من نسخة أقدم
+            if col not in [c["name"] for c in self.q(f"PRAGMA table_info({t})")]:
+                self.x(f"ALTER TABLE {t} ADD COLUMN {col} TEXT")
 
     def close(self):
         for f in self.open.values():
@@ -108,7 +112,7 @@ class App:
 
     def data(self, fid):
         if fid not in self.open:
-            self.open[fid] = FamilyData(self.path(fid))
+            self.open[fid] = FamilyData(self.path(fid), self.wake)
         self.open.move_to_end(fid)
         while len(self.open) > OPEN_FILES:
             self.open.popitem(last=False)[1].close()
@@ -132,7 +136,7 @@ class App:
 
     def session(self, uid):
         token = secrets.token_urlsafe(32)
-        self.x("INSERT INTO sessions VALUES(?,?,?)", digest(token), uid, int(time.time()))
+        self.x("INSERT INTO sessions(token,user,at) VALUES(?,?,?)", digest(token), uid, int(time.time()))
         return token
 
     def add_user(self, fid, username, name, role, rel, salt, pw, levels=None):
@@ -304,6 +308,9 @@ class App:
         u = self.user(token)
         fam = self.data(u["family"])
         if name == "state":
+            if u["seen"] != today().isoformat():  # اليوم بس، مش الساعة: كفاية نعرف العيلة لسه بتستخدمه ولا لأ
+                with self.db:
+                    self.x("UPDATE users SET seen=? WHERE id=?", today().isoformat(), u["id"])
             # التنبيهات الجديدة بتيجي مع نفس الطلب، بدل طلب تاني كل مرة
             fam.tick(self.members(u["family"]))
             news = {"news": fam.notifications(u["id"], integer(args, "after"))["items"]} if args.get("after") else {}
@@ -324,7 +331,7 @@ class App:
         raise unknown()
 
     MANAGE = {"family_rename", "invite_create", "invite_cancel", "member_levels", "member_role", "member_relation", "member_reset",
-              "member_remove", "transfer", "password_change", "recovery_new", "account_delete", "family_delete", "logout", "rename_me", "book_link"}
+              "member_remove", "transfer", "password_change", "recovery_new", "account_delete", "family_delete", "logout", "rename_me", "book_link", "push_token"}
 
     def act(self, token, name, d):
         with self.lock:
@@ -351,6 +358,28 @@ class App:
             extra = self.data(u["family"]).act(u, self.members(u["family"]), name, d)
             # الموبايل بيبعت مكانه كل كام دقيقة وهو مقفول، فمايستاهلش كل بيانات العيلة في كل مرة
             return extra if name == "location" else {**extra, "state": self.state(u)}
+
+    # ---------- الإشعارات الفورية ----------
+    def do_push_token(self, u, d):
+        """عنوان الموبايل ده عند Firebase. مربوط بالدخول، فالخروج أو تغيير الباسورد بيمسحه معاه"""
+        token = text(d, "token", 4096)
+        self.x("UPDATE sessions SET push=NULL WHERE push=?", token)  # نفس الموبايل كان داخل بحساب تاني
+        self.x("UPDATE sessions SET push=? WHERE token=? AND user=?", token, d.get("_token", ""), u["id"])
+
+    def wake_up(self):
+        """بعد ما الرد يوصل لصاحبه: نصحّي موبايلات اللي جالهم إشعار. الموبايل اللي فاته ده بيسأل لوحده كل ربع ساعة"""
+        if not self.wake:
+            return
+        with self.lock:
+            who = [*self.wake]
+            self.wake.clear()
+            phones = [s["push"] for uid in who if self.push for s in
+                      self.q("SELECT push FROM sessions WHERE user=? AND push IS NOT NULL ORDER BY at DESC LIMIT 5", uid)]
+        gone = self.push.send(phones) if phones else []
+        if gone:
+            with self.lock, self.db:
+                for token in gone:
+                    self.x("UPDATE sessions SET push=NULL WHERE push=?", token)
 
     # ---------- كتاب العيلة ----------
     def do_book_link(self, u, d):

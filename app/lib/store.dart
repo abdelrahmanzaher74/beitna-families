@@ -14,7 +14,7 @@ typedef Json = Map<String, dynamic>;
 const _cache = 'state-4';
 
 /// رقم الاتفاق مع السيرفر، زي API في server/common.py. السيرفر الأقدم مش هيعرف كل زراير النسخة دي
-const serverNeeds = 2;
+const serverNeeds = 3;
 const oldServerSays = 'السيرفر نسخة قديمة، وفيه زراير مش هتشتغل. لو شغال من لابتوب، اقفل شباكه وافتحه تاني';
 
 /// عنوان السيرفر جوه التطبيق نفسه: flutter build apk --dart-define=SERVER=https://...

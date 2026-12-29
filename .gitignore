@@ -11,6 +11,9 @@ server/backups/
 *.keystore
 key.properties
 google-services.json
+# مفتاح خدمة Firebase
+*firebase-adminsdk*.json
+firebase-key.json
 # نواتج بناء
 server/web/
 *.apk

@@ -403,12 +403,13 @@ class JunkBase(Base):
                 "where": "home", "on": True, "lat": 30.0, "lng": 31.0, "acc": 20, "battery": 50, "radius": 200, "home": True, "leave": True, "arrive": True, "kids": [2],
                 "ask": "outing", "who": "x", "until": int(time.time()) + 3600, "reward": 1, "yes": True, "relation": "daughter", "driver": 1, "weekdays": [1], "time": "05:00",
                 "date": time.strftime("%Y-%m-%d"), "recipe": 1, "sizes": {"top": "x"}, "jobs": ["x"],
-                "items": [{"name": "x", "qty": 1, "unit": "x", "price": 5}], "ids": ["c1"], "photo": "x", "to_shopping": True, "confirm": PW}
+                "items": [{"name": "x", "qty": 1, "unit": "x", "price": 5}], "ids": ["c1"], "photo": "x", "to_shopping": True, "confirm": PW, "token": "x"}
         self.call("section_add", good, t)
         real_act = accounts.App.act
         last = {0: ["transfer"], 1: ["member_remove"]}.get(part, [])  # دول بيغيّروا مين ليه إيه، فكل واحد في الآخر
         skip = ("logout", "account_delete", "family_delete", "password_change", "transfer", "member_remove")
-        for a in [x for x in [*family.ACTIONS, *accounts.App.MANAGE] if x not in skip][part::3] + last:
+        # sorted: كل جزء برنامج لوحده، وترتيب المجموعات بيتغير من برنامج للتاني، فمن غيرها طلبات بتقع بين الأجزاء
+        for a in [x for x in [*family.ACTIONS, *sorted(accounts.App.MANAGE)] if x not in skip][part::3] + last:
             # بيانات العيلة بتتبني مرة بعد كل فعل، مش بعد كل طلب، وإلا الاختبار ياخد دقايق
             with mock.patch.object(accounts.App, "state", lambda *a: {}), \
                     mock.patch.object(accounts.App, "act", lambda app, token, name, d: real_act(app, token, name, Watched(d))):
@@ -424,7 +425,7 @@ class JunkBase(Base):
                 # الباقي سليم وواحدة بس غريبة: بيوصل لأعمق مكان في الدالة. خانة الفعل مابيقراهاش مش هتفرق،
                 # فبنجرب اللي بيقراه بس، وبنكمّل لو ظهرت خانات جديدة
                 tried = set()
-                while new := Watched.read - tried:
+                while new := Watched.read - tried - {"_token"}:  # دي السيرفر اللي بيحطها
                     self.assertLessEqual(new, set(good), f"{a}: ضيف الخانات الجديدة في good")
                     tried |= new
                     for k in new:
@@ -454,7 +455,7 @@ class AgreementTest(Base):
         app = Path(__file__).resolve().parent.parent / "app/lib/store.dart"
         self.assertIn(f"const serverNeeds = {common.API};", app.read_text("utf-8"))
         names = sorted({*family.ACTIONS, *accounts.App.MANAGE, *accounts.App.PUBLIC})
-        self.assertEqual((common.API, accounts.digest(names)[:8]), (2, "a20a08df"),
+        self.assertEqual((common.API, accounts.digest(names)[:8]), (3, "1759b68f"),
                          "الطلبات اتغيرت: زوّد API في common.py وserverNeeds في store.dart، وحط الرقم والبصمة الجداد هنا")
 
 

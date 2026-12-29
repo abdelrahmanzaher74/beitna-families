@@ -4,39 +4,52 @@
 
 ## قبل ما تبدأ
 
-- النسخة العامة ليها **حساب لوحدها**، بعيد عن أي نسخة عيلة خاصة. لو الاستضافة اتقفلت أو حصل غلط، مايأثرش على التانية.
-- راجع `server/privacy.html`: كل حاجة بين `[ ]` محتاجة كلام حقيقي (شركة الاستضافة، وطريقة التواصل).
+- النسخة العامة ليها **حساب لوحدها**، بعيد عن أي نسخة عيلة خاصة. لو الاستضافة اتقفلت أو حصل غلط، مايأثرش على التانية. PythonAnywhere [بتسمح لنفس الشخص بأكتر من حساب مجاني](https://www.pythonanywhere.com/forums/topic/35859/).
+- راجع `server/privacy.html`: كل حاجة بين `[ ]` محتاجة كلام حقيقي (طريقة التواصل).
 
-## الخطوات على PythonAnywhere
+الحساب المجاني وقت كتابة الكلام ده (ديسمبر 2026): موقع واحد، 512 ميجا، **ولازم تدوس تجديد كل شهر من صفحة Web**. مفيهوش مهام مجدولة، عشان كده النسخة الاحتياطية جوه السيرفر نفسه. الحدود بتتغير، فبص على صفحة الأسعار عندهم الأول.
 
-الأسعار والحدود بتتغير، فبص على صفحة الأسعار عندهم الأول. وقت كتابة الكلام ده (ديسمبر 2026) الحساب المجاني فيه موقع واحد لازم يتجدد كل شهر، ومفيهوش مهام مجدولة. عشان كده النسخة الاحتياطية جوه السيرفر نفسه.
+## 1. الموقع على PythonAnywhere
 
-1. ارفع ملفات `server/*.py` و`server/*.html` في فولدر اسمه `families`. ملفات `test_*.py` و`demo.py` وفولدر `web` مالهمش لازمة هناك.
-2. من صفحة Web: موقع جديد، Manual configuration، وأحدث Python موجود.
-3. افتح ملف الـ WSGI وخليه كده بس (`USER` هو اسم الحساب):
+1. على اللابتوب، اعمل ملف الرفع (الكود اللي محتاجه السيرفر بس، من غير اختبارات ولا بيانات):
 
-   ```python
-   import sys
-
-   HOME = "/home/USER"
-   sys.path.insert(0, HOME + "/families")
-
-   from accounts import App
-   from server import wsgi
-
-   application = wsgi(lambda: App(HOME + "/families-data", beta_code="اكتب كود التجربة"), backups=HOME + "/families-backups")
+   ```
+   python server/online.py pack families-online.zip
    ```
 
-4. شغّل Force HTTPS، وبعدها Reload.
-5. اتأكد من العناوين دي في المتصفح:
-   - `/api/info` لازم يرد `{"app": "beitna-families", "api": 2, "beta": true}`
-   - `/privacy` لازم تفتح صفحة الخصوصية، و`/delete` صفحة مسح الحساب
+2. على PythonAnywhere، من صفحة Web: موقع جديد، Manual configuration، وأحدث Python موجود. وشغّل Force HTTPS.
+3. من صفحة Files ارفع `families-online.zip`، وافتح Bash console واكتب:
 
-السيرفر بيشتغل بتوقيت القاهرة لوحده. لبلد تاني ضيف `zone="Asia/Kuwait"` مثلًا بعد `backups`.
+   ```
+   unzip -o families-online.zip && python3 families/online.py setup
+   ```
 
-`beta_code` معناه إن محدش يعمل عيلة جديدة من غير الكود ده. شيله لما تفتح للكل.
+   هيجرب السيرفر على عيلة وهمية، ويسألك على باسورد لصفحة الإدارة (اكتبه بنفسك واحفظه)، ويطلّع **كود التجربة** اللي العائلات الجديدة بتسجل بيه.
+4. من صفحة Web دوس Reload، واتأكد من العناوين دي في المتصفح:
+   - `/api/info` لازم يرد وفيه `"app": "beitna-families"` و`"beta": true`
+   - `/privacy` و`/delete` لازم يفتحوا
+   - `/admin` صفحة الإدارة، وفيها كود التجربة
 
-## بناء التطبيق بالعنوان
+**تحديث بعد كده:** نفس الخطوات 1 و3 و4. البيانات والأكواد في `families-data` مابتتلمسش.
+
+`families-data/beta-code.txt` هو كود التجربة. امسح الملف واعمل Reload لما تفتح التسجيل للكل. باسورد الإدارة اتنسى؟ `python3 families/online.py password` وبعدها Reload.
+
+السيرفر بيشتغل بتوقيت القاهرة. لبلد تاني ضيف `zone="Asia/Kuwait"` مثلًا في آخر سطر `wsgi(...)` في `online.py`.
+
+## 2. الإشعارات الفورية (Firebase)
+
+من غيرها كل حاجة شغالة، بس الموبايل المقفول بيسأل كل ربع ساعة. الخدمة مجانية.
+
+1. من [console.firebase.google.com](https://console.firebase.google.com) اعمل مشروع جديد، ومن غير Google Analytics.
+2. ضيف تطبيق Android واسمه `com.beitna.families`. نزّل `google-services.json` وحطه في `app/android/app/`.
+3. من Project settings ثم Service accounts دوس Generate new private key. **الملف ده سر:** ارفعه على PythonAnywhere من صفحة Files، وشغّل `python3 families/online.py setup` تاني. هينقله جوه `families-data` ويقول `Instant notifications: ready`. بعدها Reload، وامسح الملف من اللابتوب.
+4. ابني التطبيق من الأول (الخطوة اللي بعدها).
+
+الملفين مابيترفعوش على الريبو (`.gitignore`). ولو المفتاح السري اتسرب، امسحه من نفس الصفحة عند Google واعمل غيره.
+
+الرسالة اللي بتروح لـGoogle مفيهاش أي كلام: بتصحّي الموبايل، وهو بيجيب الإشعار من سيرفرنا. وبتتبعت بعد ما الرد يوصل للي داس على الزرار، لأن الاستضافة المجانية مفيهاش threads.
+
+## 3. بناء التطبيق بالعنوان
 
 ```
 flutter build apk --release --no-shrink --dart-define=SERVER=https://ADDRESS
@@ -56,7 +69,7 @@ flutter build apk --release --no-shrink --dart-define=SERVER=https://ADDRESS
 python backup.py restore families-backups/beitna-YYYYMMDD-HHMMSS.zip families-data-new
 ```
 
-بيرجّعها في فولدر جديد وعمره ما بيكتب فوق بيانات موجودة. بعدها غيّر `families-data` في ملف الـ WSGI لـ `families-data-new` واعمل Reload.
+بيرجّعها في فولدر جديد وعمره ما بيكتب فوق بيانات موجودة. بعدها غيّر اسم `families-data` لـ `families-data-old`، و`families-data-new` لـ `families-data`، وانقل `beta-code.txt` و`firebase-key.json` من القديم، واعمل Reload.
 
 ## حدود لازم تتعرف
 
