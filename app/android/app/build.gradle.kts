@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -7,7 +9,7 @@ plugins {
 // flutter build apk --dart-define=SERVER=https://...  -> نسخة عنوانها متشفّر، فأندرويد بيمنع أي اتصال من غير تشفير.
 // من غير SERVER: نسخة تجربة بتتصل بلابتوب على واي فاي البيت
 val secure = (project.findProperty("dart-defines") as String?).orEmpty().split(",").filter { it.isNotEmpty() }
-    .any { String(java.util.Base64.getDecoder().decode(it)).startsWith("SERVER=https://") }
+    .any { String(Base64.getDecoder().decode(it)).startsWith("SERVER=https://") }
 
 android {
     namespace = "com.beitna.families"

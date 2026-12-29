@@ -32,6 +32,11 @@ def short(d):
     return f"{d.day}/{d.month}/{d.year}"
 
 
+def days(n):
+    """«يومين»، «3 أيام»، «11 يوم»"""
+    return {1: "يوم", 2: "يومين"}.get(n) or f"{n} {'أيام' if n <= 10 else 'يوم'}"
+
+
 def week_start(d):
     """الأسبوع بيبدأ السبت"""
     return d - dt.timedelta((d.weekday() - 5) % 7)

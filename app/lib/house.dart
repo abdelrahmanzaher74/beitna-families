@@ -34,31 +34,33 @@ void openSection(BuildContext context, Store s, Json x) {
       return (late ? 'ميعاد الفلوس جه' : 'الباقي ${money(c['balance'] ?? 0)}', late);
     case 'fridge':
       final n = s.list('items').length;
-      return (n == 0 ? 'فاضية' : '$n صنف', false);
+      return (n == 0 ? 'فاضية' : itemCount(n), false);
     case 'shopping':
       final n = s.list('shopping').where((i) => i['done'] == 0).length;
       return (n == 0 ? 'مفيش ناقص' : 'ناقص $n', n > 0);
     case 'meals':
       final n = s.list('recipes').where((r) => (r['missing'] as List).isEmpty).length;
-      return (n == 0 ? '${s.list('recipes').length} أكلة' : '$n تتعمل دلوقتي', false);
+      final all = s.list('recipes').length;
+      return (n > 0 ? '$n تتعمل دلوقتي' : all == 0 ? 'ضيفوا أكلاتكم' : count(all, 'أكلة', 'أكلتين', 'أكلات', 'أكلة واحدة'), false);
     case 'lessons':
       final late = s.list('students').where((st) => st['fee'] > 0 && daysBetween(DateTime.now(), DateTime.parse(st['due'])) <= 0).length;
-      return (late == 0 ? '${s.list('students').length} اسم' : '$late لسه مدفعش', late > 0);
+      final all = count(s.list('students').length, 'اسم', 'اسمين', 'أسامي', 'اسم واحد');
+      return (late == 0 ? all : late == 1 ? 'واحد لسه مدفعش' : '$late لسه مدفعوش', late > 0);
   }
   if (x['template'] == 'khatma') return ('${partsDone(Json.from(s.map('khatma')[x['id']]))} من 30', false);
   final all = entriesOf(s, x['id']);
   switch (x['template']) {
     case 'stock':
       final low = all.where((e) => e['qty'] <= e['min_qty']).length;
-      return (low == 0 ? '${all.length} صنف' : '$low قرب يخلص', low > 0);
+      return (low == 0 ? itemCount(all.length) : low == 1 ? 'صنف قرب يخلص' : '$low قربوا يخلصوا', low > 0);
     case 'notes':
-      return ('${all.length} ملاحظة', false);
+      return (count(all.length, 'ملاحظة', 'ملاحظتين', 'ملاحظات', 'ملاحظة واحدة'), false);
     case 'list':
       final n = all.where((e) => e['done'] == 0).length;
       return (all.isEmpty ? 'فاضية' : n == 0 ? 'كله خلص' : 'باقي $n', false);
   }
   final late = all.where((e) => e['done'] == 0 && e['due'] != null && daysBetween(DateTime.now(), DateTime.parse(e['due'])) <= 0).length;
-  return (late == 0 ? 'مفيش متأخر' : '$late ميعاده جه', late > 0);
+  return (late == 0 ? 'مفيش متأخر' : late == 1 ? 'حاجة ميعادها جه' : '$late ميعادهم جه', late > 0);
 }
 
 class HousePage extends StatelessWidget {
@@ -120,6 +122,7 @@ class _ManagePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final all = s.list('manage');
+    String about(Json x) => [?templates[x['template']]?.$1, if (!x['edit']) 'التعديل مش معاك'].join('، ');
     return ReorderableListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
       header: const Padding(
@@ -142,7 +145,7 @@ class _ManagePage extends StatelessWidget {
               child: ListTile(
                 leading: Text(x['icon'], style: const TextStyle(fontSize: 26)),
                 title: Text(x['title']),
-                subtitle: templates[x['template']] == null ? null : Text(templates[x['template']]!.$1),
+                subtitle: about(x).isEmpty ? null : Text(about(x)),
                 trailing: Switch(value: x['enabled'] == 1, onChanged: x['edit'] ? (v) => run(context, s, 'section_update', {'id': x['id'], 'enabled': v}) : null),
                 onTap: x['edit'] ? () => sheet(context, 'تعديل القسم', (_) => _RenameForm(s, x)) : null,
               ),

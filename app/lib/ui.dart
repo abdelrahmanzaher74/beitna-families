@@ -42,16 +42,17 @@ String isoDay(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${
 String inDays(int n) => switch (n) {
       0 => 'النهاردة',
       1 => 'بكرة',
-      2 => 'بعد يومين',
-      -1 => 'متأخر يوم',
-      -2 => 'متأخر يومين',
-      > 0 => n <= 10 ? 'بعد $n أيام' : 'بعد $n يوم',
-      _ => -n <= 10 ? 'متأخر ${-n} أيام' : 'متأخر ${-n} يوم',
+      > 0 => 'بعد ${dayCount(n)}',
+      _ => 'متأخر ${dayCount(-n)}',
     };
 
-/// "3 مرات"، "دقيقتين": العدد في العربي بيغيّر شكل الكلمة
-String count(int n, String one, String two, String few) => switch (n) { 1 => one, 2 => two, >= 3 && <= 10 => '$n $few', _ => '$n $one' };
+/// "3 مرات"، "دقيقتين": العدد في العربي بيغيّر شكل الكلمة. single للواحد لما الكلمة لوحدها مش كفاية: "صنف واحد"
+String count(int n, String one, String two, String few, [String? single]) =>
+    switch (n) { 1 => single ?? one, 2 => two, >= 3 && <= 10 => '$n $few', _ => '$n $one' };
 String times(int n) => count(n, 'مرة', 'مرتين', 'مرات');
+String dayCount(int n) => count(n, 'يوم', 'يومين', 'أيام');
+String pointCount(int n) => count(n, 'نقطة', 'نقطتين', 'نقط');
+String itemCount(int n) => count(n, 'صنف', 'صنفين', 'أصناف', 'صنف واحد');
 
 String howLong(int minutes) {
   final h = minutes ~/ 60, m = minutes % 60;
@@ -68,14 +69,15 @@ String every(int days) => switch (days) {
       28 => 'كل 4 أسابيع',
       30 => 'كل شهر',
       365 => 'كل سنة',
-      _ => 'كل $days يوم',
+      _ => 'كل ${dayCount(days)}',
     };
 
-String when(DateTime d) {
+String dayWord(DateTime d) {
   final n = daysBetween(d, DateTime.now());
-  final day = n == 0 ? 'النهاردة' : n == 1 ? 'امبارح' : n == -1 ? 'بكرة' : '${dayNames[d.weekday]} ${d.day}/${d.month}';
-  return '$day ${clock(d)}';
+  return n == 0 ? 'النهاردة' : n == 1 ? 'امبارح' : n == -1 ? 'بكرة' : '${dayNames[d.weekday]} ${d.day}/${d.month}';
 }
+
+String when(DateTime d) => '${dayWord(d)} ${clock(d)}';
 
 void toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()

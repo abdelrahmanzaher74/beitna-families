@@ -102,6 +102,16 @@ class SectionsTest(BondBase):
         e = self.call("entry_done", {"id": self.entries(self.a, sid)[0]["id"]}, self.b)["state"]["entries"][sid][0]
         self.assertEqual(e["due"], "2027-01-12")  # بعد النهاردة، مش كل اللي فات
 
+    def test_late_words(self):
+        """بنفكّر كل 3 أيام تأخير، والعدد مكتوب صح"""
+        sid = self.add("dates", 1)
+        self.call("entry_save", {"section": sid, "title": "سنان", "due": "2027-01-04"}, self.a)
+        for day in range(7, 17):
+            self.at(2027, 1, day, 10)
+            self.state(self.b)
+        said = json.dumps(self.call("notifications?after=0", None, self.b), ensure_ascii=False)
+        self.assertEqual([w for w in ("متأخر 3 أيام", "متأخر 4", "متأخر 9 أيام", "متأخر 12 يوم") if w in said], ["متأخر 3 أيام", "متأخر 9 أيام", "متأخر 12 يوم"])
+
     def test_one_time(self):
         sid = self.add("dates", 2)
         self.call("entry_save", {"section": sid, "title": "دكتور", "due": "2027-01-07"}, self.a)
@@ -120,7 +130,8 @@ class SectionsTest(BondBase):
             self.call("entry_qty", {"id": eid, "qty": q}, self.a)
         self.assertEqual(self.news(self.b).count("بنادول قرب يخلص"), 1)
         self.at(2027, 1, 7, 10)
-        self.assertIn("📌 بنادول", self.news(self.b))  # الصلاحية بعد 3 أيام
+        self.assertIn("📌 بنادول", self.news(self.b))
+        self.assertIn("صلاحيته بتخلص بعد 3 أيام", json.dumps(self.call("notifications?after=0", None, self.b), ensure_ascii=False))
         self.assertEqual(self.code("entry_qty", {"id": eid, "qty": -1}, self.a), 400)
         self.assertEqual(self.code("entry_done", {"id": eid}, self.a), 400)
 

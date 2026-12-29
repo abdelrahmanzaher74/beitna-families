@@ -7,6 +7,7 @@ import 'package:workmanager/workmanager.dart';
 
 import 'phones.dart';
 import 'store.dart';
+import 'ui.dart' show dayCount;
 
 final _plugin = FlutterLocalNotificationsPlugin();
 const _family = NotificationDetails(
@@ -123,7 +124,7 @@ List<Reminder> buildReminders(Json s, DateTime now) {
   final due = s['cash']?['next_due'] as int?;
   if (due != null && mine.contains('money')) {
     out.add(Reminder(DateTime.fromMillisecondsSinceEpoch(due * 1000), 'ميعاد فلوس البيت 💵',
-        'عدى ${s['cash']['cycle_days']} يوم من آخر مرة. سجّلها أول ما تاخدها'));
+        'عدى ${dayCount(s['cash']['cycle_days'])} من آخر مرة. سجّلها أول ما تاخدها'));
   }
   if (quietUntil(s) > 0) {
     out.add(Reminder(DateTime.fromMillisecondsSinceEpoch(quietUntil(s) * 1000), 'وقت القعدة خلص 👏', 'كانت عاملة إيه؟ اكتبوا ذكرى منها'));

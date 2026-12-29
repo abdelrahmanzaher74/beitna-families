@@ -4,7 +4,7 @@
 """
 import datetime as dt
 
-from common import ApiError, advance, choice, date, integer, midnight, number, text, today, ts, week_start
+from common import ApiError, advance, choice, date, days, integer, midnight, number, text, today, ts, week_start
 
 NONE, VIEW, EDIT = 0, 1, 2
 
@@ -88,17 +88,17 @@ class Custom:
         self.need_manager(u)
         s = self.q("SELECT * FROM sections WHERE id=?", str(sid))
         if not s:
-            raise ApiError("السيكشن ده مش موجود", 404)
+            raise ApiError("القسم ده مش موجود", 404)
         have = self.q("SELECT level FROM perms WHERE user=? AND section=?", u["id"], s[0]["id"])
         if u["role"] != "owner" and (not have or have[0]["level"] < EDIT):
-            raise ApiError("السيكشن ده مش معاك تعدّله", 403)
+            raise ApiError("القسم ده مش معاك تعدّله", 403)
         return s[0]
 
     def do_section_add(self, u, d, lv, members):
         self.need_manager(u)
         n = self.q("SELECT COUNT(*) n, COALESCE(MAX(position),0) p, COALESCE(MAX(rowid),0) r FROM sections")[0]
         if n["n"] >= MAX_SECTIONS + len(BUILTIN):
-            raise ApiError("وصلتوا لأقصى عدد سيكشنز")
+            raise ApiError("وصلتوا لأقصى عدد أقسام")
         level, tpl = integer(d, "member_level", 0, 2), choice(d, "template", TEMPLATES)
         # الرقم من عداد لوحده، عشان سيكشن جديد ماياخدش صلاحيات واحد اتمسح
         num = int(self.get("section_counter", 0)) + 1
@@ -128,7 +128,7 @@ class Custom:
     def do_section_delete(self, u, d, lv, members):
         s = self.section_for(u, d.get("id"), lv)
         if s["id"] in BUILTIN:
-            raise ApiError("السيكشن ده بيتقفل بس، مابيتمسحش")
+            raise ApiError("القسم ده بيتقفل بس، مابيتمسحش")
         for t, k in (("sections", "id"), ("perms", "section"), ("entries", "section"), ("entry_log", "section"), ("parts", "section")):
             self.x(f"DELETE FROM {t} WHERE {k}=?", s["id"])
 
@@ -136,7 +136,7 @@ class Custom:
     def custom(self, sid):
         s = self.q("SELECT * FROM sections WHERE id=?", str(sid))
         if not s or s[0]["id"] in BUILTIN or not s[0]["enabled"]:
-            raise ApiError("السيكشن ده مش موجود", 404)
+            raise ApiError("القسم ده مش موجود", 404)
         return s[0]
 
     def need_level(self, lv, sid, level):
@@ -180,7 +180,7 @@ class Custom:
             self.x(f"UPDATE entries SET {','.join(k + '=?' for k in vals)} WHERE id=?", *vals.values(), old["id"])
             return
         if self.q("SELECT COUNT(*) n FROM entries WHERE section=?", s["id"])[0]["n"] >= MAX_ENTRIES:
-            raise ApiError("السيكشن ده مليان. امسح حاجة قديمة الأول")
+            raise ApiError("القسم ده مليان. امسح حاجة قديمة الأول")
         vals |= {"section": s["id"], "by": u["id"], "at": ts()}
         self.x(f"INSERT INTO entries({','.join(vals)}) VALUES({','.join('?' * len(vals))})", *vals.values())
         if person and person != u["id"]:
@@ -198,7 +198,7 @@ class Custom:
             self.x("UPDATE entries SET done=1-done WHERE id=?", e["id"])
             return
         if tpl not in ("dates", "payments", "chores"):
-            raise ApiError("السيكشن ده مفيهوش «خلص»")
+            raise ApiError("القسم ده مفيهوش «خلص»")
         if e["done"]:
             raise ApiError("دي خلصت قبل كده")
         self.x("INSERT INTO entry_log(entry,section,user,amount,points,prev_due,at) VALUES(?,?,?,?,?,?,?)",
@@ -225,7 +225,7 @@ class Custom:
     def do_entry_qty(self, u, d, lv, members):
         e = self.entry(u, d, lv)
         if self.custom(e["section"])["template"] != "stock":
-            raise ApiError("السيكشن ده مفيهوش كمية")
+            raise ApiError("القسم ده مفيهوش كمية")
         qty = number(d, "qty", True)
         self.x("UPDATE entries SET qty=? WHERE id=?", qty, e["id"])
         if qty <= e["min_qty"] < e["qty"]:
@@ -241,7 +241,7 @@ class Custom:
         s = self.custom(d.get("section"))
         self.need_level(lv, s["id"], EDIT)
         if s["template"] != "khatma":
-            raise ApiError("السيكشن ده مفيهوش أجزاء")
+            raise ApiError("القسم ده مفيهوش أجزاء")
         n, part = self.khatma_round(s["id"]), integer(d, "part", 1, PARTS)
         r = self.q("SELECT * FROM parts WHERE section=? AND round=? AND part=?", s["id"], n, part)
         # المسؤول يقدر يرجّع جزء حد خده وماقراهوش، عشان الختمة ماتقفش
@@ -303,9 +303,9 @@ class Custom:
             if left not in (0, before) and not (left < 0 and left % 3 == 0 and e["template"] != "stock"):
                 continue
             if e["template"] == "stock":
-                body = "صلاحيته بتخلص النهاردة" if left == 0 else f"صلاحيته بتخلص بعد {left} أيام"
+                body = "صلاحيته بتخلص النهاردة" if left == 0 else f"صلاحيته بتخلص بعد {days(left)}"
             else:
-                body = "النهاردة" if left == 0 else "بكرة" if left == 1 else f"متأخر {-left} يوم"
+                body = "النهاردة" if left == 0 else "بكرة" if left == 1 else f"متأخر {days(-left)}"
             if e["amount"]:
                 body += f"، {e['amount']:g} جنيه"
             for m in members:

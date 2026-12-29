@@ -20,7 +20,10 @@ cd app
 flutter test                       # بيدوس على كل زرار في كل شاشة. محتاج python على الجهاز
 flutter test tool/make_icons.dart  # بيرسم الأيقونات من جديد
 flutter build apk --release --no-shrink
+flutter build web --release --no-tree-shake-icons --no-web-resources-cdn  # بعدها انقل build/web لـ server/web
 ```
+
+نسخة المتصفح للفرجة على اللابتوب بس، فماترفعهاش على النت. بتجيب شكل الحروف والإيموجي من Google، وده مش مكتوب في صفحة الخصوصية. تطبيق الموبايل مابيعملش كده.
 
 ## قواعد ماتتكسرش
 

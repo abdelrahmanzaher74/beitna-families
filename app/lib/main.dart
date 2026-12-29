@@ -55,7 +55,8 @@ class _BeitnaAppState extends State<BeitnaApp> {
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
-    final border = OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none);
+    // مش Outline، عشان اسم الخانة يطلع جواها مش على حرفها
+    final border = UnderlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none);
     return MaterialApp(
       title: 'بيتنا',
       navigatorKey: nav,
@@ -68,7 +69,8 @@ class _BeitnaAppState extends State<BeitnaApp> {
         scaffoldBackgroundColor: mist,
         appBarTheme: const AppBarTheme(backgroundColor: mist, scrolledUnderElevation: 0),
         bottomSheetTheme: const BottomSheetThemeData(backgroundColor: Colors.white, surfaceTintColor: Colors.transparent),
-        inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: mist, border: border),
+        inputDecorationTheme: InputDecorationTheme(
+            filled: true, fillColor: mist, border: border, contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9)),
         filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(64, 48))),
         outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 48))),
       ),

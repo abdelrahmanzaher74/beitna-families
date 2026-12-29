@@ -19,7 +19,7 @@ String occasionTitle(Json o) => switch (o['kind']) {
     };
 String lastCall(Json r) {
   final calls = List<Json>.from(r['calls']);
-  return calls.isEmpty ? 'لسه محدش سجّل' : when(at(calls.first['at']));
+  return calls.isEmpty ? 'لسه محدش سجّل مكالمة' : 'آخر مكالمة ${when(at(calls.first['at']))}';
 }
 
 Future<void> logCall(BuildContext context, Store s, Json r) async {
@@ -579,7 +579,7 @@ class _Occasions extends StatelessWidget {
               Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(occasionTitle(o), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                Text('${dateOf(o)}${o['age'] != null && o['age'] > 0 ? '، ${o['age']} سنة' : ''}',
+                Text('${dateOf(o)}${o['age'] != null && o['age'] > 0 ? '، ${count(o['age'], 'سنة', 'سنتين', 'سنين')}' : ''}',
                     style: faded),
               ])),
               Text(inDays(o['left']), style: TextStyle(fontWeight: FontWeight.w700, color: o['left'] <= 3 ? tomato : teal)),

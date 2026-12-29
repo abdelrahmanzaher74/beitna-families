@@ -65,7 +65,7 @@ class LessonsPage extends StatelessWidget {
         if (!free)
           Text(
               '${money(st['fee'])} ${every(st['every_days'])}، '
-              'الدفع الجاي ${due.day}/${due.month}${left < 0 ? ' (متأخر ${-left} يوم)' : ''}',
+              'الدفع الجاي ${due.day}/${due.month}${left < 0 ? ' (${inDays(left)})' : ''}',
               style: const TextStyle(color: Colors.black54)),
         if ((st['notes'] as String).isNotEmpty)
           Padding(padding: const EdgeInsets.only(top: 8), child: Text('📝 ${tidy(st['notes'])}')),

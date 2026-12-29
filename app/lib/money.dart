@@ -25,7 +25,7 @@ class CashCard extends StatelessWidget {
       if (await run(context, s, 'cash_take', {'amount': t}) && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             behavior: SnackBarBehavior.floating,
-            content: Text(days == 0 ? 'اتسجلت' : 'اتسجلت، وهنفكّرك بعد $days يوم'),
+            content: Text(days == 0 ? 'اتسجلت' : 'اتسجلت، وهنفكّرك ${inDays(days)}'),
             action: SnackBarAction(label: 'تراجع', onPressed: () => s.act('cash_undo').ignore())));
       }
     }
@@ -62,7 +62,7 @@ class CashCard extends StatelessWidget {
           else ...[
             Text('اتسجل ${money(last['amount'])} ${when(at(last['at']))} باسم ${s.nameOf(last['user'])}، واتصرف منهم ${money(cash['cycle_spent'])}'),
             const SizedBox(height: 4),
-            if (next != null) Text(late ? 'ميعاد فلوس البيت جه' : 'المرة الجاية ${when(next)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (next != null) Text(late ? 'ميعاد فلوس البيت جه' : 'المرة الجاية ${dayWord(next)}', style: const TextStyle(fontWeight: FontWeight.w700)),
           ],
           if (edit) ...[
             const SizedBox(height: 14),

@@ -47,7 +47,8 @@ class Demo:
         return json.loads(server.respond(self.app, None, "GET", "/api/state", {"Authorization": f"Bearer {self.t[who]}"})[2])
 
     def day(self, back, hour=14):
-        self.clock = (self.real - dt.timedelta(back)).replace(hour=hour)
+        """النهاردة بيقف عند دلوقتي، عشان اللي يفتحها الصبح مايلاقيش رسالة الساعة 1 الضهر"""
+        self.clock = min((self.real - dt.timedelta(back)).replace(hour=hour), dt.datetime.now())
 
     def ahead(self, n):
         return (self.clock.date() + dt.timedelta(n)).isoformat()
@@ -146,11 +147,11 @@ class Demo:
         call("mona", "items_add", items=got)
         for name in ("جزر", "عيش", "منظف أرضيات"):
             call("yousef", "shop_add", name=name)
-        call("omar", "plan_add", title="زيارة تيتة", place="بيت تيتة", note="نجيب معانا الكحك", every=7, at=common.ts() + 86400 + 4 * 3600)
+        call("omar", "plan_add", title="زيارة تيتة", place="بيت تيتة", note="نجيب معانا الكحك", every=7, at=int((self.real + dt.timedelta(1)).replace(hour=17).timestamp()))
         plan = self.state("omar")["plans"][-1]["id"]
         call("mona", "plan_vote", id=plan, vote="yes")
         call("yousef", "plan_vote", id=plan, vote="maybe")
-        call("yousef", "post", kind="message", text="صباح الخير يا جماعة، عندي ماتش الساعة 5 حد جاي؟")
+        call("yousef", "post", kind="message", text="يا جماعة، عندي ماتش بكرة الساعة 5. حد جاي؟")
         call("mona", "post", kind="request", text="هات عيش وأنت راجع", target=ids["omar"])
         call("omar", "post", kind="request", text="حد يشغّل السخان قبل ما أوصل", target=None)
         call("mona", "post", kind="lunch", text="كشري")
@@ -158,7 +159,7 @@ class Demo:
         call("omar", "invite_create", label="تيتة أم عمر", role="member", levels={"money": 0})
         call("omar", "mood_set", mood=4)
         call("laila", "mood_set", mood=5, note="خدت النجمة في الرسم")
-        call("yousef", "mood_set", mood=1, note="الماتش كان صعب")
+        call("yousef", "mood_set", mood=1, note="امتحان الرياضة كان صعب")
         self.clock = dt.datetime.now()  # شغالة دلوقتي بجد، مش بوقت العيلة التجريبية
         call("omar", "quiet_start", minutes=60)
         call("laila", "quiet_join", id=self.state("omar")["quiet"]["id"])

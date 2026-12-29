@@ -277,13 +277,17 @@ class Bond:
                integer(d, "id"), u["id"], midnight(today()))
 
     def relatives_state(self, t):
-        out = self.q("SELECT * FROM relatives")
+        out, used = self.q("SELECT r.*, (SELECT COUNT(*) FROM calls WHERE relative=r.id) n FROM relatives r ORDER BY id"), set()
         for r in out:
             r["calls"] = self.q("SELECT user,note,at FROM calls WHERE relative=? ORDER BY id DESC LIMIT 5", r["id"])
             last = dt.date.fromtimestamp(r["calls"][0]["at"]) if r["calls"] else dt.date.fromisoformat(r["since"])
             r["left"] = (last + dt.timedelta(r["every_days"]) - t).days
-            # سؤال يفتح الكلام. بيتغير بعد كل مكالمة
-            r["ask"] = OPENERS[(r["id"] * 7 + self.q("SELECT COUNT(*) n FROM calls WHERE relative=?", r["id"])[0]["n"]) % len(OPENERS)]
+            # سؤال يفتح الكلام: بيتغير بعد كل مكالمة، ومش نفس سؤال قريب تاني
+            i = (r["id"] * 7 + r.pop("n")) % len(OPENERS)
+            while i in used and len(used) < len(OPENERS):
+                i = (i + 1) % len(OPENERS)
+            used.add(i)
+            r["ask"] = OPENERS[i]
         return sorted(out, key=lambda r: (r["left"], r["name"]))
 
     # ---------- شكرًا ----------

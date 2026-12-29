@@ -244,6 +244,12 @@ class PlansTest(BondBase):
         self.call("call_add", {"id": rid}, self.b)
         self.assertNotEqual(ask()["تيتة"], first["تيتة"])
         self.assertEqual(ask()["خالو"], first["خالو"])
+        for _ in range(8):  # في سكته بيعدي على سؤال خالو، ومايكررهوش
+            self.assertEqual(len(set(ask().values())), 2)
+            self.call("call_add", {"id": rid}, self.b)
+        for i in range(30):  # قرايب أكتر من الأسئلة
+            self.call("relative_save", {"name": f"قريب {i}", "phone": "", "every_days": 3}, self.a)
+        self.assertEqual((len(ask()), len(set(ask().values()))), (32, len(ideas.OPENERS)))
 
     def test_thanks(self):
         self.assertEqual(self.code("thanks_add", {"target": self.ids[0], "text": "x"}, self.a), 400)

@@ -125,7 +125,7 @@ class TodayPage extends StatelessWidget {
     }
     for (final r in s.list('relatives')) {
       if (r['left'] <= 0) {
-        add(r['left'], '📞', 'كلموا ${r['name']}', 'آخر مكالمة ${lastCall(r)}',
+        add(r['left'], '📞', 'كلموا ${r['name']}', lastCall(r),
             hint: 'اسألوا مثلًا: ${r['ask']}',
             onTap: '${r['phone']}'.isEmpty ? () => goTo(1) : () => dial(context, r['phone']),
             trailing: TextButton(onPressed: () => logCall(context, s, r), child: const Text('اتكلمنا')));
@@ -133,7 +133,7 @@ class TodayPage extends StatelessWidget {
     }
     final due = s.state!['cash']?['next_due'] as int?;
     if (due != null && s.can('money') && !at(due).isAfter(DateTime.now())) {
-      add(0, '💵', 'ميعاد فلوس البيت', 'عدى ${s.map('cash')['cycle_days']} يوم من آخر مرة', onTap: () => openSection(context, s, s.section('money')!));
+      add(0, '💵', 'ميعاد فلوس البيت', 'عدى ${dayCount(s.map('cash')['cycle_days'])} من آخر مرة', onTap: () => openSection(context, s, s.section('money')!));
     }
     if (s.can('lessons')) {
       for (final st in s.list('students')) {
@@ -242,9 +242,9 @@ class _WeekCard extends StatelessWidget {
                   Text('شجرة الأسبوع: ${stageNames[w['stage']]}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                   Text(
                       meals >= goal
-                          ? 'اتجمعتوا على الأكل $meals مرات، ووصلتوا للهدف 🎉'
+                          ? 'اتجمعتوا على الأكل ${times(meals)}، ووصلتوا للهدف 🎉'
                           : meals == 0
-                              ? 'هدفكم تتجمعوا على الأكل $goal مرات الأسبوع ده'
+                              ? 'هدفكم تتجمعوا على الأكل ${times(goal)} الأسبوع ده'
                               : 'اتجمعتوا على الأكل $meals من $goal',
                       style: faded),
                 ])),
@@ -390,7 +390,7 @@ class _QuestionCardState extends State<QuestionCard> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Expanded(child: Text(q['by'] == null ? 'سؤال النهاردة' : 'سؤال من ${s.nameOf(q['by'])}', style: faded)),
-          if (streak > 1) Text('🔥 $streak أيام ورا بعض', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          if (streak > 1) Text('🔥 ${dayCount(streak)} ورا بعض', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
         ]),
         const SizedBox(height: 4),
         Text(q['text'], style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800, height: 1.4)),

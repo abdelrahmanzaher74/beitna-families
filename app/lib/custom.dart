@@ -34,7 +34,7 @@ Future<void> finishEntry(BuildContext context, Store s, Json x, Json e) async {
   if (!await run(context, s, 'entry_done', {'id': e['id']}) || !context.mounted) return;
   final msg = switch (x['template']) {
     'payments' => 'اتسجل الدفع',
-    'chores' => e['points'] > 0 ? 'برافو، ${e['points']} نقطة' : 'برافو',
+    'chores' => e['points'] > 0 ? 'برافو، ${pointCount(e['points'])}' : 'برافو',
     _ => 'تمام',
   };
   ScaffoldMessenger.of(context)
@@ -214,7 +214,7 @@ class CustomPage extends StatelessWidget {
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: Text(tidy(e['title']), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
           if (e['amount'] > 0) Text(money(e['amount']), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: teal)),
-          if (e['points'] > 0) Text('${e['points']} نقطة', style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFFB07A1E))),
+          if (e['points'] > 0) Text(pointCount(e['points']), style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFFB07A1E))),
         ]),
         if (left != null && !done)
           Text(
@@ -248,7 +248,8 @@ class CustomPage extends StatelessWidget {
                     icon: const Icon(Icons.add_shopping_cart)),
             ],
           ]),
-        if (finish || log.isNotEmpty)
+        if (finish || log.isNotEmpty) ...[
+          const SizedBox(height: 8),
           Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
             if (finish)
               FilledButton.tonal(onPressed: () => finishEntry(context, s, x, e), child: Text(tpl == 'payments' ? 'اتدفع' : 'خلصت')),
@@ -275,6 +276,7 @@ class CustomPage extends StatelessWidget {
                           ])),
                   child: Text('آخر مرة ${when(at(log.first['at']))}')),
           ]),
+        ],
       ]),
     );
   }
