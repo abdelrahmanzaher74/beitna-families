@@ -5,9 +5,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:workmanager/workmanager.dart';
 
+import 'locate.dart' show whereWentSilent;
 import 'phones.dart';
 import 'store.dart';
-import 'ui.dart' show dayCount;
+import 'ui.dart' show at, clock, dayCount, isoDay;
 
 final _plugin = FlutterLocalNotificationsPlugin();
 const _family = NotificationDetails(
@@ -19,6 +20,9 @@ const _reminders = NotificationDetails(
 
 // أرقام التذكيرات من مليون وطالع عشان متتلخبطش مع رسايل العيلة
 const _reminderBase = 1000000;
+
+/// نفس رقم «مشاركة مكانك واقفة» في WhereService.kt، فواحد منهم بس بيبان، وبيتشال لوحده أول ما المشاركة ترجع
+const _whereSilent = 900002;
 
 /// على الويب، أو لو الإشعارات ماقامتش، التطبيق بيكمل من غيرها
 bool _ready = false;
@@ -38,9 +42,16 @@ void backgroundMain() {
       await _init();
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
-      await fetchNotifications(prefs);
+      try {
+        await fetchNotifications(prefs);
+      } on ApiException {
+        // برا البيت أو السيرفر مقفول: نجرب المرة الجاية
+      }
+      if (await whereWentSilent(prefs, DateTime.now())) {
+        await _plugin.show(id: _whereSilent, title: 'مكانك مابيوصلش لأهلك', body: 'افتح بيتنا ثانية واحدة عشان يرجع يشتغل', notificationDetails: _reminders);
+      }
     } catch (_) {
-      // برا البيت أو السيرفر مقفول: نجرب المرة الجاية
+      // حاجة وقعت؟ أندرويد بيصحّينا تاني بعد ربع ساعة
     }
     return true;
   });
@@ -116,7 +127,8 @@ DateTime parseSlot(DateTime day, String hhmm) {
   return DateTime(day.year, day.month, day.day, p[0], p[1]);
 }
 
-/// كل التذكيرات الجاية: فلوس البيت، الحصص قبلها بنص ساعة، مواعيد الدفع، واللمّات قبلها بساعتين.
+/// كل التذكيرات الجاية: فلوس البيت، الحصص قبلها بنص ساعة، مواعيد الدفع، واللمّات قبلها بساعتين،
+/// ومواعيد الجدول قبلها بـ45 دقيقة لصاحبها وللي هيوصّل، والرجوع من الخروجة قبله بربع ساعة.
 /// الفلوس والحصص لللي بيعدّل فيهم بس، مش كل اللي شايف.
 List<Reminder> buildReminders(Json s, DateTime now) {
   final out = <Reminder>[];
@@ -134,6 +146,23 @@ List<Reminder> buildReminders(Json s, DateTime now) {
     if (p['votes'][me] == 'yes') {
       out.add(Reminder(DateTime.fromMillisecondsSinceEpoch((p['at'] as int) * 1000).subtract(const Duration(hours: 2)),
           'لمّتنا بعد ساعتين 🎈', [p['title'], if ('${p['place']}'.isNotEmpty) p['place']].join('، ')));
+    }
+  }
+  String name(Object? id) => List<Json>.from(s['people'] ?? const []).where((p) => p['id'] == id).map((p) => p['name'] as String).firstOrNull ?? '';
+  for (final r in List<Json>.from(s['routine'] ?? const [])) {
+    for (var i = 0; i < 7; i++) {
+      final day = DateTime(now.year, now.month, now.day + i), driver = r['rides'][isoDay(day)] ?? r['driver'];
+      final driving = me == '$driver';
+      if (!(r['days'] as List).contains(day.weekday) || (!driving && me != '${r['user']}')) continue;
+      final t = parseSlot(day, r['time']), place = '${r['place']}', before = t.subtract(const Duration(minutes: 45));
+      out.add(driving
+          ? Reminder(before, 'توصيل ${name(r['user'])} كمان 45 دقيقة 🚗', [r['title'], if (place.isNotEmpty) place, clock(t)].join('، '))
+          : Reminder(before, '${r['title']} كمان 45 دقيقة ${r['icon']}', [clock(t), if (place.isNotEmpty) place, if (driver != null) 'التوصيل: ${name(driver)}'].join('، ')));
+    }
+  }
+  for (final a in List<Json>.from(s['asks'] ?? const [])) {
+    if ('${a['user']}' == me && a['ask'] == 'outing' && a['status'] == 'yes') {
+      out.add(Reminder(at(a['until']).subtract(const Duration(minutes: 15)), 'فاضل ربع ساعة على ميعاد رجوعك ⏰', 'هتتأخر؟ كلم أهلك طمّنهم'));
     }
   }
   for (final st in mine.contains('lessons') ? List<Json>.from(s['students'] ?? const []) : const <Json>[]) {

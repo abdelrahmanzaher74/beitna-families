@@ -26,6 +26,14 @@ TEXTS = {
 }
 
 
+# نقط عامة في القاهرة، مش بيت حد
+HOME, SCHOOL, CLUB = (30.0444, 31.2357), (30.0561, 31.2394), (30.0626, 31.2197)
+
+
+def spot(p, dx=0.0, dy=0.0):
+    return {"lat": p[0] + dy, "lng": p[1] + dx}
+
+
 class Demo:
     def __init__(self, folder, throwaway=False):
         self.app, self.throwaway = accounts.App(folder), throwaway
@@ -159,29 +167,29 @@ class Demo:
         call("omar", "invite_create", label="تيتة أم عمر", role="member", relation="grandma", levels={"money": 0})
         self.roles()
         self.clock = dt.datetime.now()  # شغالة دلوقتي بجد، مش بوقت العيلة التجريبية
+        # آخر إشارة من الأولاد دلوقتي، وإلا شبابيكهم هتبان مطفية
+        call("yousef", "location", acc=22, battery=34, **spot(SCHOOL if self.clock.hour < 15 else CLUB, dy=.0004))
+        call("laila", "location", acc=15, battery=71, **spot(HOME, dx=.0003))
         call("omar", "quiet_start", minutes=60)
         call("laila", "quiet_join", id=self.state("omar")["quiet"]["id"])
 
     def roles(self):
-        """ماما وبابا والأولاد. الأماكن نقط عامة في القاهرة، مش بيت حد"""
+        """ماما وبابا والأولاد"""
         call, ids = self.call, self.ids
-        home, school, club = (30.0444, 31.2357), (30.0561, 31.2394), (30.0626, 31.2197)
-        spot = lambda p, dx=0.0, dy=0.0: {"lat": p[0] + dy, "lng": p[1] + dx}
-        call("mona", "place_save", name="البيت", icon="🏠", radius=200, home=True, leave=True, arrive=True, **spot(home))
-        call("mona", "place_save", name="المدرسة", icon="🏫", radius=250, leave=True, arrive=True, **spot(school))
-        call("omar", "place_save", name="النادي", icon="⚽", radius=300, arrive=True, kids=[ids["yousef"]], **spot(club))
-        call("omar", "place_save", name="المنطقة كلها", icon="🗺️", radius=4000, leave=True, **spot(home))
+        call("mona", "place_save", name="البيت", icon="🏠", radius=200, home=True, leave=True, arrive=True, **spot(HOME))
+        call("mona", "place_save", name="المدرسة", icon="🏫", radius=250, leave=True, arrive=True, **spot(SCHOOL))
+        call("omar", "place_save", name="النادي", icon="⚽", radius=300, arrive=True, kids=[ids["yousef"]], **spot(CLUB))
+        call("omar", "place_save", name="المنطقة كلها", icon="🗺️", radius=4000, leave=True, **spot(HOME))
         for who in ("yousef", "laila"):
             call(who, "share_set", on=True)
-            call(who, "location", acc=18, battery=80, **spot(home, dy=.0002))
+            call(who, "location", acc=18, battery=80, **spot(HOME, dy=.0002))
         self.day(0, 13)
-        call("yousef", "location", acc=22, battery=34, **spot(school, dy=.0004))
-        call("laila", "location", acc=15, battery=71, **spot(home, dx=.0003))
+        call("yousef", "location", acc=22, battery=52, **spot(SCHOOL, dy=.0004))
         call("omar", "status_set", where="out", label="الشغل")
         call("mona", "status_set", where="home")
         t = self.real.date()
         late = int(min(dt.datetime.combine(t, dt.time(20)), self.clock + dt.timedelta(hours=5)).timestamp())
-        call("yousef", "ask_add", ask="outing", title="النادي", who="صحابه في الفصل", until=max(late, common.ts() + 3600))
+        call("yousef", "ask_add", ask="outing", title="السينما", who="صحابه في الفصل", until=max(late, common.ts() + 3600))
         call("laila", "ask_add", ask="money", title="ألوان مية للرسم", amount=60)
         call("omar", "allowance_set", user=ids["yousef"], amount=150, every_days=7, due=self.ahead(0))
         call("omar", "allowance_set", user=ids["laila"], amount=80, every_days=7, due=self.ahead(3))

@@ -1,15 +1,19 @@
 // الأدوات المشتركة لاختبارات الشاشات: عيلة تجريبية من السيرفر الحقيقي، وزاحف بيدوس على كل زرار.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:beitna/custom.dart' show IconPicker, icons;
+import 'package:beitna/locate.dart' show wherePhone;
 import 'package:beitna/main.dart';
+import 'package:beitna/map.dart' show mapTiles;
 import 'package:beitna/store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -18,9 +22,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 late Json states;
 final shots = Platform.environment['SHOTS'];
 
-Future<void> font(String family, String path) async {
-  final f = File(path);
-  if (f.existsSync()) await (FontLoader(family)..addFont(f.readAsBytes().then((b) => ByteData.sublistView(b)))).load();
+Future<void> font(String family, List<String> paths) async {
+  final all = FontLoader(family);
+  for (final f in paths.map(File.new).where((f) => f.existsSync())) {
+    all.addFont(f.readAsBytes().then((b) => ByteData.sublistView(b)));
+  }
+  await all.load();
+}
+
+/// الخريطة في الاختبار من غير نت: مربعات فاضية
+class _BlankTiles extends TileProvider {
+  @override
+  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) => MemoryImage(TileProvider.transparentImage);
 }
 
 /// ردود السيرفر لكل واحد في العيلة التجريبية
@@ -36,8 +49,11 @@ Future<void> prepare() async {
   final Json r2 = jsonDecode(jsonEncode(states['new']));
   r2['gather']['meal'] = 'الفطار';
   states['ramadan'] = r2..addAll({'ramadan': 5, 'quiet': {'id': 1, 'by': 1, 'minutes': 90, 'at': now - 5500, 'ends': now - 100, 'in': [1, 2]}});
-  // خط عربي حقيقي، لأن خط الاختبار مربعات أعرض من الكلام
-  await font('Roboto', 'C:/Windows/Fonts/segoeui.ttf');
+  mapTiles = _BlankTiles.new;
+  // الخطوط الحقيقية، لأن خط الاختبار مربعات أعرض من الكلام
+  await font('Almarai', [for (final w in ['Regular', 'Bold', 'ExtraBold']) 'assets/fonts/Almarai-$w.ttf']);
+  await font('Rakkas', ['assets/fonts/Rakkas-Regular.ttf']);
+  await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
 }
 
 /// سيرفر بيوافق على كل حاجة، عشان نشوف الشاشات اللي بعد «حفظ». الرفض والغلط بيتجربوا في server_test.
@@ -47,12 +63,12 @@ MockClient yes(String? who) => MockClient((q) async {
         'info' => {'app': 'beitna-families', 'beta': true},
         'state' => who == null ? states['new'] : {'same': true},
         'memories' => {'memories': []},
-        'invite_info' => {'family': 'بيت عمر ومنى', 'label': 'تيتة', 'role': 'member'},
+        'invite_info' => {'family': 'بيت عمر ومنى', 'label': 'تيتة', 'role': 'member', 'relation': 'grandma'},
         'signup' || 'join' || 'login' || 'reset' => {'token': 'x', 'recovery': 'ABCD-EFGH-JKMN-PQRS'},
         'notifications' => {'items': [], 'last': 0},
         _ => {
             'state': states[who ?? 'new'], 'code': 'ABCD-EFGH-JKMN', 'path': '/book/x', 'days': 7, 'username': 'demo_x', 'recovery': 'ABCD-EFGH-JKMN-PQRS',
-            'section': 'c1', 'parsed': [{'name': 'طماطم', 'qty': 2, 'unit': 'كيلو', 'place': 'fridge', 'price': 30}],
+            'section': 'c1', 'added': 2, 'parsed': [{'name': 'طماطم', 'qty': 2, 'unit': 'كيلو', 'place': 'fridge', 'price': 30}],
           },
       };
       return http.Response.bytes(utf8.encode(jsonEncode(out)), 200);
@@ -74,7 +90,10 @@ Future<Store> start(WidgetTester t, String? who, {double width = 360, double tex
   timeDilation = .02; // الحركات بتخلص في لقطة
   addTearDown(t.view.reset);
   addTearDown(t.platformDispatcher.clearAllTestValues);
-  SharedPreferences.setMockInitialValues({'base': 'http://127.0.0.1:1', if (who != null) ...{'token': 'x', 'state-2': jsonEncode(states[who])}});
+  SharedPreferences.setMockInitialValues({'base': 'http://127.0.0.1:1', if (who != null) ...{'token': 'x', 'state-3': jsonEncode(states[who])}});
+  // الموبايل بيقول مسموح، والمكان وسط القاهرة
+  t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      wherePhone, (c) async => switch (c.method) { 'ask' => 'yes', 'now' => {'lat': 30.0444, 'lng': 31.2357, 'acc': 20}, _ => null });
   final s = Store(await SharedPreferences.getInstance());
   addTearDown(s.stop);
   await t.pumpWidget(BeitnaApp(s));
@@ -111,6 +130,9 @@ class Crawl {
 
   /// كل شكل اتزحف عليه لكل صفحة، عشان «رجوع» لشكل قديم مايبدأش من الأول
   final looks = <String>{};
+
+  /// صفحات كاملة اتزحف عليها قبل كده: من أنهي باب، ولأنهي عمق
+  final known = <String, (String, int)>{};
   int taps = 0;
   String? home;
 
@@ -155,6 +177,12 @@ class Crawl {
     }
     final here = ModalRoute.of(all.first)!;
     var labels = all.map(label).toList();
+    // نفس الصفحة بنفس الزراير من باب تاني. الرسايل الصغيرة لأ: «أيوه» بتعمل حاجة مختلفة كل مرة
+    if (!inner && !tabContent && labels.length > 5) {
+      final before = known[labels.join('|')];
+      if (before != null && before.$1 != path && before.$2 >= depth) return false;
+      known[labels.join('|')] = (path, depth);
+    }
     String look() => '${identityHashCode(here)} ${labels.join('|')}';
     looks.add(look());
     bool skip(Element e, String text) =>
@@ -165,16 +193,22 @@ class Crawl {
         e.findAncestorWidgetOfExactType<NavigationBar>() != null ||
         seen.contains('$path > $text');
 
+    // كل زرار ظهر في الصفحة دي، حتى لو اختفى بعد خطوة. لو الصفحة قفلت وفيهم اللي ما اتجربش، بنفتحها تاني
+    final ever = <String>{};
+    bool left() => ever.any((x) => !seen.contains('$path > $x'));
+
     for (var i = 0; i < all.length; i++) {
+      for (var k = 0; k < all.length; k++) {
+        if (!skip(all[k], labels[k])) ever.add(labels[k]);
+      }
       var e = all[i];
       final text = labels[i], name = '$path > $text';
       if (skip(e, text)) continue;
       seen.add(name);
-      final left = [for (var k = 0; k < all.length; k++) if (!skip(all[k], labels[k])) labels[k]];
       for (var again = true, round = 0; again && round < 12; round++) {
         again = false;
         await tap(e, name);
-        if (!here.isActive || s.token == null) return left.isNotEmpty; // الزرار قفل الصفحة دي نفسها
+        if (!here.isActive || s.token == null) return left(); // الزرار قفل الصفحة دي نفسها
         for (var n = 0; !here.isCurrent && n < 6; n++) {
           final pick = [DatePickerDialog, TimePickerDialog].map(find.byType).where((f) => f.evaluate().isNotEmpty).firstOrNull;
           if (pick != null) {
@@ -186,7 +220,7 @@ class Crawl {
           }
           await settle('$name (رجوع)');
         }
-        if (!here.isActive) return left.isNotEmpty;
+        if (!here.isActive) return left();
         if (!again) break;
         final same = buttons().where((x) => label(x) == text).firstOrNull;
         if (same == null) break;
@@ -202,7 +236,7 @@ class Crawl {
       if (old && inner) return false;
       if (!old && depth > 0 && labels.toSet().intersection(before.toSet()).length * 2 < labels.length) {
         await page(name, depth - 1, inner: true);
-        if (!here.isActive || s.token == null) return left.isNotEmpty;
+        if (!here.isActive || s.token == null) return left();
         all = buttons();
         labels = all.map(label).toList();
       }
@@ -212,8 +246,15 @@ class Crawl {
   }
 }
 
-const tabs = ['النهاردة', 'لمّتنا', 'البيت', 'العيلة'];
-Finder tabButton(String name) => find.descendant(of: find.byType(NavigationBar), matching: find.text(name));
+/// «الركن» اسمه بيتغير: ركن ماما، ركن بابا، ركني
+const tabs = ['الرئيسية', 'لمّتنا', 'الركن', 'البيت', 'العيلة'];
+Finder tabButton(String name) => find.byType(NavigationDestination).at(tabs.indexOf(name));
+
+/// «أ > ب»: داس على زرار فيه «أ»، وبعده على طول على زرار فيه «ب»
+bool passed(String path, String want) {
+  final a = path.split(' > '), b = want.split(' > ');
+  return Iterable.generate(max(0, a.length - b.length + 1)).any((i) => Iterable.generate(b.length).every((k) => a[i + k].contains(b[k])));
+}
 
 /// كل زراير التابات دي، بعين الشخص ده. must: حاجات لازم الزاحف يكون وصلها، عشان مايعدّيش وهو مش شايف
 void crawl(String who, {double width = 360, double text = 1, List<String> only = tabs, List<String> must = const []}) =>
@@ -228,7 +269,7 @@ void crawl(String who, {double width = 360, double text = 1, List<String> only =
           }
           debugPrint('$who ${only.first}: ${c.taps} ضغطة في ${clock.elapsed.inSeconds} ثانية');
           for (final m in must) {
-            expect(c.seen.any((x) => x.contains(m)), isTrue, reason: 'الزاحف ماوصلش لـ«$m»');
+            expect(c.seen.any((x) => passed(x, m)), isTrue, reason: 'الزاحف ماوصلش لـ«$m»');
           }
         }));
 

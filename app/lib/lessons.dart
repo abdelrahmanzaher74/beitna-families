@@ -6,6 +6,18 @@ import 'ui.dart';
 
 String slotTime(String t) => clock(parseSlot(DateTime.now(), t));
 
+/// الأيام اللي في نفس الساعة في سطر واحد: «الاتنين والخميس 5:00 م»
+List<String> slotLines(List<Json> slots) {
+  final by = <String, List<int>>{};
+  for (final x in slots) {
+    by.putIfAbsent(x['time'], () => []).add(x['day']);
+  }
+  return [
+    for (final e in by.entries)
+      '${e.value.toSet().length == 7 ? 'كل يوم' : e.value.map((d) => dayNames[d]).join(' و')} ${slotTime(e.key)}',
+  ];
+}
+
 class LessonsPage extends StatelessWidget {
   const LessonsPage(this.s, {super.key});
   final Store s;
@@ -28,7 +40,7 @@ class LessonsPage extends StatelessWidget {
       if (sessions.isEmpty) const Empty('مفيش حصص النهاردة'),
       for (final (st, t) in sessions)
         Panel(
-            color: const Color(0xFFE3F0EB),
+            color: leaf,
             child: Row(children: [
               Text(slotTime(t), style: const TextStyle(fontWeight: FontWeight.w800, color: teal)),
               const SizedBox(width: 16),
@@ -56,17 +68,17 @@ class LessonsPage extends StatelessWidget {
             Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                    color: mustPay ? const Color(0xFFFBE3DE) : const Color(0xFFDDF1E4),
+                    color: mustPay ? blush : leaf,
                     borderRadius: BorderRadius.circular(20)),
                 child: Text(mustPay ? 'لسه مدفعش' : 'دافع',
                     style: TextStyle(color: mustPay ? tomato : teal, fontWeight: FontWeight.w700))),
         ]),
-        for (final sl in slots) Text('${dayNames[sl['day']]} ${slotTime(sl['time'])}'),
+        for (final t in slotLines(slots)) Text(t),
         if (!free)
           Text(
               '${money(st['fee'])} ${every(st['every_days'])}، '
               'الدفع الجاي ${due.day}/${due.month}${left < 0 ? ' (${inDays(left)})' : ''}',
-              style: const TextStyle(color: Colors.black54)),
+              style: const TextStyle(color: soft)),
         if ((st['notes'] as String).isNotEmpty)
           Padding(padding: const EdgeInsets.only(top: 8), child: Text('📝 ${tidy(st['notes'])}')),
         Calls(st['notes']),

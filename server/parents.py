@@ -176,7 +176,7 @@ class Parents:
     def points(self, uid, waiting=False):
         """نقط المهام والهدايا، ناقص اللي اتبدّل. waiting: ناقص كمان اللي مستني رد"""
         one = lambda sql: self.q(sql, uid)[0]["n"]
-        spent = one(f"SELECT COALESCE(SUM(amount),0) n FROM asks WHERE user=? AND ask='reward' AND status IN ('yes'{', ' + chr(39) + 'open' + chr(39) if waiting else ''})")
+        spent = one(f"SELECT COALESCE(SUM(amount),0) n FROM asks WHERE user=? AND ask='reward' AND status IN ('yes', '{'open' if waiting else 'yes'}')")
         return int(one("SELECT COALESCE(SUM(points),0) n FROM entry_log WHERE user=?") + one("SELECT COALESCE(SUM(points),0) n FROM bonus WHERE user=?") - spent)
 
     def keep_points(self, where, arg):

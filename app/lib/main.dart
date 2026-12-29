@@ -1,11 +1,16 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'asks.dart' show waiting;
+import 'corner.dart';
 import 'family.dart';
+import 'front.dart';
 import 'house.dart';
+import 'locate.dart';
 import 'notifs.dart';
 import 'store.dart';
 import 'today.dart';
@@ -55,8 +60,6 @@ class _BeitnaAppState extends State<BeitnaApp> {
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
-    // مش Outline، عشان اسم الخانة يطلع جواها مش على حرفها
-    final border = UnderlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none);
     return MaterialApp(
       title: 'بيتنا',
       navigatorKey: nav,
@@ -64,16 +67,7 @@ class _BeitnaAppState extends State<BeitnaApp> {
       locale: const Locale('ar'),
       supportedLocales: const [Locale('ar')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: teal, primary: teal, secondary: yolk),
-        scaffoldBackgroundColor: mist,
-        appBarTheme: const AppBarTheme(backgroundColor: mist, scrolledUnderElevation: 0),
-        bottomSheetTheme: const BottomSheetThemeData(backgroundColor: Colors.white, surfaceTintColor: Colors.transparent),
-        inputDecorationTheme: InputDecorationTheme(
-            filled: true, fillColor: mist, border: border, contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9)),
-        filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(64, 48))),
-        outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 48))),
-      ),
+      theme: beitnaTheme(),
       // «خط كبير» من صفحة العيلة، فوق حجم الخط بتاع الموبايل نفسه. 1.6 أكبر حجم الشاشات متجربة عليه
       builder: (context, child) => ListenableBuilder(
           listenable: s,
@@ -103,52 +97,75 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int tab = 0;
-  late final life = AppLifecycleListener(onResume: widget.s.start, onPause: widget.s.stop);
+  late final where = WhereKeeper(widget.s);
+  late final life = AppLifecycleListener(
+      onResume: () {
+        widget.s.start();
+        // أندرويد مابيسمحش بتشغيل خدمة المكان غير والتطبيق مفتوح، فدي فرصتها ترجع لو وقفت
+        where.sync(again: true);
+      },
+      onPause: widget.s.stop);
 
   @override
   void initState() {
     super.initState();
     life;
     askToNotify().ignore();
+    widget.s.addListener(where.sync);
+    where.sync();
   }
 
   @override
   void dispose() {
+    widget.s.removeListener(where.sync);
     life.dispose();
     super.dispose();
   }
 
+  void goTo(int i) => setState(() => tab = i);
+
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
-    final open = s.list('shopping').where((i) => i['done'] == 0).length;
-    final tabs = <(String, String, IconData, IconData, Widget)>[
-      ('النهاردة', s.state!['ramadan'] > 0 ? 'رمضان كريم يا ${s.me['name']} 🌙' : 'أهلًا يا ${s.me['name']}', Icons.wb_sunny_outlined, Icons.wb_sunny, TodayPage(s, (i) => setState(() => tab = i))),
-      ('لمّتنا', 'لمّتنا', Icons.diversity_1_outlined, Icons.diversity_1, TogetherPage(s)),
-      ('البيت', 'أقسام البيت', Icons.grid_view_outlined, Icons.grid_view, HousePage(s)),
-      ('العيلة', s.map('family')['name'] ?? 'العيلة', Icons.people_outline, Icons.people, FamilyPage(s)),
+    final shop = s.list('shopping').where((i) => i['done'] == 0).length, asks = s.isParent ? s.list('asks').where(waiting).length : 0;
+    final corner = cornerTitle(s);
+    final tabs = <({String name, String? title, IconData off, IconData on, int badge, Widget page})>[
+      (name: 'الرئيسية', title: null, off: Icons.home_outlined, on: Icons.home_rounded, badge: 0, page: TodayPage(s, goTo)),
+      (name: 'لمّتنا', title: 'لمّتنا', off: Icons.celebration_outlined, on: Icons.celebration_rounded, badge: 0, page: TogetherPage(s)),
+      (name: corner, title: corner, off: Icons.chair_outlined, on: Icons.chair_rounded, badge: asks, page: CornerPage(s)),
+      (name: 'البيت', title: 'أقسام البيت', off: Icons.kitchen_outlined, on: Icons.kitchen_rounded, badge: shop, page: HousePage(s)),
+      (name: 'العيلة', title: s.map('family')['name'] ?? 'العيلة', off: Icons.groups_outlined, on: Icons.groups_rounded, badge: 0, page: FamilyPage(s)),
     ];
-    return Scaffold(
-      appBar: AppBar(title: Text(tabs[tab].$2, style: const TextStyle(fontWeight: FontWeight.w800))),
-      body: Column(children: [
-        if (s.offline)
-          Container(
-              width: double.infinity,
-              color: yolk,
-              padding: const EdgeInsets.all(8),
-              child: const Text('مش واصل للسيرفر. اللي قدامك آخر نسخة محفوظة', textAlign: TextAlign.center)),
-        Expanded(child: tabs[tab].$5),
-      ]),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() => tab = i),
-        destinations: [
-          for (final t in tabs)
-            NavigationDestination(
-                label: t.$1,
-                icon: Badge(isLabelVisible: t.$1 == 'البيت' && open > 0, label: Text('$open'), child: Icon(t.$3)),
-                selectedIcon: Icon(t.$4)),
-        ],
+    final now = tabs[tab], title = now.title;
+    // أيقونات الساعة والبطارية فوق السما: بيضا بالليل وغامقة بالنهار
+    final light = title == null && skyAt(hourOf(DateTime.now())).dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: (light ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+          .copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: Colors.white, systemNavigationBarIconBrightness: Brightness.dark),
+      child: Scaffold(
+        appBar: title == null
+            ? null
+            : AppBar(toolbarHeight: 64, titleSpacing: 20, title: FittedBox(fit: BoxFit.scaleDown, child: Text(title, style: sign.copyWith(fontSize: 30)))),
+        body: now.page,
+        bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (s.offline)
+            Container(
+                width: double.infinity,
+                color: ink,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: const Text('مش واصل للسيرفر. اللي قدامك آخر نسخة محفوظة', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 14))),
+          NavigationBar(
+            selectedIndex: tab,
+            onDestinationSelected: goTo,
+            destinations: [
+              for (final t in tabs)
+                NavigationDestination(
+                    label: t.name,
+                    icon: Badge(isLabelVisible: t.badge > 0, backgroundColor: tomato, label: Text('${t.badge}'), child: Icon(t.off)),
+                    selectedIcon: Icon(t.on)),
+            ],
+          ),
+        ]),
       ),
     );
   }

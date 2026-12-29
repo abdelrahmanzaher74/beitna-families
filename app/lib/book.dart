@@ -47,15 +47,8 @@ class BookCard extends StatelessWidget {
                         child: FilledButton.tonal(onPressed: () => _open(c, y), child: Text('افتح كتاب $y'))),
                   const Text('اللينك بيشتغل ساعة واحدة، فماتبعتوش لحد برا العيلة.', style: faded),
                 ])),
-        child: Row(children: [
-          const Text('📖', style: TextStyle(fontSize: 28)),
-          const SizedBox(width: 12),
-          Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(year == null ? 'كتاب العيلة' : 'كتاب $year جاهز', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-            Text(year == null ? 'سنتكم كلها في صفحة تتقري سوا أو تتطبع' : 'سنتكم كلها في صفحة. افتحوه وانتم قاعدين سوا', style: faded),
-          ])),
-          const Icon(Icons.chevron_right, color: Colors.black38),
-        ]),
+        padding: const EdgeInsets.all(14),
+        child: Line(const IconTile('📖', tint: Colors.white), year == null ? 'كتاب العيلة' : 'كتاب $year جاهز',
+            year == null ? 'سنتكم كلها في صفحة تتقري سوا أو تتطبع' : 'سنتكم كلها في صفحة. افتحوه وانتم قاعدين سوا', end: go),
       );
 }

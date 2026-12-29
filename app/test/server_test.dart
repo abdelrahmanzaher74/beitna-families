@@ -41,7 +41,7 @@ void main() {
   test('عيلة كاملة من أول التسجيل للخروج', () async {
     final a = await phone();
     expect(await a.connect(address), isTrue); // محتاج كود تجربة
-    final who = {'family': 'عيلة الاختبار', 'name': 'عمر', 'username': 'omar', 'password': pw, 'sections': ['money', 'shopping']};
+    final who = {'family': 'عيلة الاختبار', 'name': 'عمر', 'relation': 'dad', 'username': 'omar', 'password': pw, 'sections': ['money', 'shopping']};
     await expectLater(a.enter('signup', who), fails(403));
     expect(a.token, isNull);
     await a.enter('signup', {...who, 'beta': 'try-it'});
@@ -67,6 +67,23 @@ void main() {
     await b.refresh();
     expect(b.prefs.getInt('last_notification'), after);
 
+    // الابن بيشغّل مكانه، وباباه بيشوفه وبيوصله لما يخرج من نطاق البيت. منى مش شايفة حاجة
+    final kid = await phone();
+    await kid.connect(address);
+    await kid.enter('join', {'code': (await a.act('invite_create', {'label': 'يوسف', 'relation': 'son'}))['code'], 'name': 'يوسف', 'username': 'yousef', 'password': pw});
+    await a.act('place_save', {'name': 'البيت', 'icon': '🏠', 'lat': 30.0444, 'lng': 31.2357, 'radius': 200, 'home': true, 'leave': true, 'arrive': true, 'kids': <int>[]});
+    Future<Json> at(double lat) => apiCall(kid.base!, 'location', token: kid.token, body: {'lat': lat, 'lng': 31.2357, 'acc': 20, 'battery': 60});
+    expect((await at(30.0444))['on'], isFalse); // لسه ماوافقش
+    await kid.act('share_set', {'on': true});
+    expect((await at(30.0445))['on'], isTrue);
+    await a.refresh();
+    expect((a.isParent, a.where(kid.myId)?['kind'], a.map('track')['${kid.myId}']['battery']), (true, 'home', 60));
+    await at(30.0544);
+    await a.refresh();
+    await b.refresh();
+    expect((a.where(kid.myId)?['kind'], a.list('moves').single['out']), ('out', 1));
+    expect((b.where(kid.myId), b.map('track').length, b.list('moves').length), (null, 0, 0));
+
     // كتاب السنة بيتفتح في المتصفح باللينك، من غير رمز الدخول
     await b.act('memory_add', {'text': 'يوم البحر', 'day': isoDay(DateTime.now())});
     final book = await http.get(Uri.parse('${b.base}${(await b.act('book_link', {'year': b.state!['books'].first}))['path']}'));
@@ -75,7 +92,7 @@ void main() {
     // عمر شالها: موبايلها بيخرج لوحده وبيمسح النسخة المحفوظة
     await a.act('member_remove', {'user': b.myId});
     await b.refresh();
-    expect((b.token, b.state, b.prefs.getString('state-2')), (null, null, null));
+    expect((b.token, b.state, b.prefs.getString('state-3')), (null, null, null));
 
     // باسورد جديد: الجلسة بتتجدد من غير خروج
     await a.act('password_change', {'confirm': pw, 'password': '$pw-2'});

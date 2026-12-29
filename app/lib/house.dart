@@ -63,6 +63,11 @@ void openSection(BuildContext context, Store s, Json x) {
   return (late == 0 ? 'مفيش متأخر' : late == 1 ? 'حاجة ميعادها جه' : '$late ميعادهم جه', late > 0);
 }
 
+const _tints = {
+  'money': leaf, 'fridge': dew, 'shopping': cream, 'meals': blush, 'lessons': lilac,
+  'chores': leaf, 'payments': dew, 'dates': lilac, 'stock': blush, 'list': cream, 'khatma': leaf,
+};
+
 class HousePage extends StatelessWidget {
   const HousePage(this.s, {super.key});
   final Store s;
@@ -71,26 +76,16 @@ class HousePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final mine = s.list('my_month').fold<num>(0, (a, c) => a + c['total']);
     return PageList(store: s, children: [
-      const SizedBox(height: 8),
-      LayoutBuilder(builder: (context, box) {
-        final cols = (box.maxWidth / 180).floor().clamp(2, 5);
-        final cells = [
-          for (final x in s.list('sections'))
-            _card(context, x['icon'], x['title'], sectionLine(s, x), () => openSection(context, s, x)),
-          _card(context, '👛', 'مصروفي', ('الشهر ده ${money(mine)}', false), () => open(context, s, '👛 مصروفي', (_) => MyMoneyPage(s)), private: true),
-        ];
-        return Column(children: [
-          for (var i = 0; i < cells.length; i += cols)
-            IntrinsicHeight(
-              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                for (var j = i; j < i + cols; j++) ...[
-                  if (j > i) const SizedBox(width: 10),
-                  Expanded(child: j < cells.length ? cells[j] : const SizedBox()),
-                ],
-              ]),
-            ),
-        ]);
-      }),
+      const SizedBox(height: 4),
+      Cells([
+        for (final x in s.list('sections'))
+          Tile(x['icon'], x['title'], sectionLine(s, x).$1,
+              late: sectionLine(s, x).$2, tint: _tints[x['id']] ?? _tints[x['template']] ?? mist, onTap: () => openSection(context, s, x)),
+        Tile('👛', 'مصاريفي', 'الشهر ده ${money(mine)}',
+            tint: lilac,
+            corner: const Tooltip(message: 'بتاعك لوحدك', child: Icon(Icons.lock_outline_rounded, size: 18, color: pale)),
+            onTap: () => open(context, s, 'مصاريفي', (_) => MyMoneyPage(s))),
+      ]),
       if (s.isManager) ...[
         const SizedBox(height: 6),
         FilledButton.icon(
@@ -100,19 +95,6 @@ class HousePage extends StatelessWidget {
         const Empty('لسه محدش فتحلك قسم. كلم مسؤول العيلة'),
     ]);
   }
-
-  Widget _card(BuildContext context, String icon, String title, (String, bool) line, VoidCallback onTap, {bool private = false}) => Panel(
-        onTap: onTap,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text(icon, style: const TextStyle(fontSize: 32))),
-            if (private) const Tooltip(message: 'بتاعك لوحدك', child: Icon(Icons.lock_outline, size: 18, color: Colors.black38)),
-          ]),
-          const SizedBox(height: 8),
-          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-          Text(line.$1, style: TextStyle(color: line.$2 ? tomato : Colors.black54, fontWeight: line.$2 ? FontWeight.w600 : null)),
-        ]),
-      );
 }
 
 class _ManagePage extends StatelessWidget {
@@ -127,7 +109,7 @@ class _ManagePage extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
       header: const Padding(
           padding: EdgeInsets.symmetric(vertical: 8),
-          child: Text('اسحب عشان ترتّب، ودوس على القسم تغيّر اسمه. القسم المقفول بياناته محفوظة.', style: TextStyle(color: Colors.black54, height: 1.5))),
+          child: Text('دوسة طويلة واسحب عشان ترتّب، ودوسة عادية تغيّر الاسم. القسم المقفول بياناته محفوظة.', style: faded)),
       onReorderItem: (from, to) {
         final ids = [for (final x in all) x['id']];
         ids.insert(to, ids.removeAt(from));
@@ -143,7 +125,7 @@ class _ManagePage extends StatelessWidget {
               borderRadius: BorderRadius.circular(14),
               clipBehavior: Clip.antiAlias,
               child: ListTile(
-                leading: Text(x['icon'], style: const TextStyle(fontSize: 26)),
+                leading: IconTile(x['icon'], size: 40),
                 title: Text(x['title']),
                 subtitle: about(x).isEmpty ? null : Text(about(x)),
                 trailing: Switch(value: x['enabled'] == 1, onChanged: x['edit'] ? (v) => run(context, s, 'section_update', {'id': x['id'], 'enabled': v}) : null),

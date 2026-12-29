@@ -3,28 +3,22 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'look.dart';
 import 'phones.dart';
 import 'store.dart';
 
+export 'look.dart';
 export 'phones.dart';
-
-const teal = Color(0xFF17594A);
-const yolk = Color(0xFFFFC145);
-const tomato = Color(0xFFD1462F);
-const mist = Color(0xFFF1F6F4);
-const leaf = Color(0xFFE3F0EB);
-const cream = Color(0xFFFFF1CF);
-const blush = Color(0xFFFBE3DE);
-const faded = TextStyle(color: Colors.black54);
 
 const dayNames = ['', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت', 'الحد'];
 
 String num2(num n) => n == n.roundToDouble() ? '${n.round()}' : n.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '');
-String money(num n) => '${num2(n)} ج';
+// مسافة لازقة، عشان الـ«ج» والـ«م» مايقعوش لوحدهم في سطر
+String money(num n) => '${num2(n)}\u00A0ج';
 DateTime at(int s) => DateTime.fromMillisecondsSinceEpoch(s * 1000);
 String clock(DateTime d) {
   final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
-  return '$h:${d.minute.toString().padLeft(2, '0')} ${d.hour < 12 ? 'ص' : 'م'}';
+  return '$h:${d.minute.toString().padLeft(2, '0')}\u00A0${d.hour < 12 ? 'ص' : 'م'}';
 }
 
 DateTime dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
@@ -81,7 +75,7 @@ String when(DateTime d) => '${dayWord(d)} ${clock(d)}';
 
 void toast(BuildContext c, String m) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
-  ..showSnackBar(SnackBar(content: Text(m), behavior: SnackBarBehavior.floating));
+  ..showSnackBar(SnackBar(content: Text(m)));
 
 /// ينفذ الطلب ويعرض الغلط لو حصل. بيرجع true لو نجح.
 Future<bool> run(BuildContext c, Store s, String name, Json body, {String? ok}) async {
@@ -170,32 +164,6 @@ class _AskState extends State<_Ask> {
       ]);
 }
 
-const _faces = [Color(0xFF17594A), Color(0xFFD1462F), Color(0xFF7B5EA7), Color(0xFF2F78B7), Color(0xFFB8577F), Color(0xFFB07A1E), Color(0xFF4F7F3A)];
-
-/// دايرة بأول حرف من الاسم، ولون ثابت لكل واحد
-class Face extends StatelessWidget {
-  const Face(this.s, this.id, {super.key, this.size = 34, this.dim = false});
-  final Store s;
-  final int id;
-  final double size;
-  final bool dim;
-  @override
-  Widget build(BuildContext context) {
-    final name = s.nameOf(id);
-    return Tooltip(
-      message: name,
-      child: Opacity(
-        opacity: dim ? .35 : 1,
-        child: CircleAvatar(
-            radius: size / 2,
-            backgroundColor: _faces[id % _faces.length],
-            child: Text(name.characters.first,
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: size * .44, height: 1.1))),
-      ),
-    );
-  }
-}
-
 /// صفحة فرعية بتتحدّث لوحدها مع أي جديد
 Future<void> open(BuildContext c, Store s, String title, Widget Function(BuildContext) body, {List<Widget> actions = const []}) =>
     Navigator.push(
@@ -204,21 +172,8 @@ Future<void> open(BuildContext c, Store s, String title, Widget Function(BuildCo
             builder: (_) => ListenableBuilder(
                 listenable: s,
                 builder: (c, _) => Scaffold(
-                    appBar: AppBar(title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)), actions: actions),
+                    appBar: AppBar(title: Text(title), actions: actions),
                     body: s.state == null ? const SizedBox() : body(c)))));
-
-/// اختيار واحد من كذا، بشكل زراير صغيرة
-class Pick<T> extends StatelessWidget {
-  const Pick(this.options, this.value, this.onPick, {super.key});
-  final Map<T, String> options;
-  final T value;
-  final ValueChanged<T> onPick;
-  @override
-  Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 4, children: [
-        for (final o in options.entries)
-          ChoiceChip(label: Text(o.value), selected: o.key == value, onSelected: (_) => onPick(o.key)),
-      ]);
-}
 
 Future<void> openPage(BuildContext context, String url) async {
   final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication).catchError((_) => false);
@@ -282,60 +237,6 @@ class _TickingState extends State<Ticking> {
 /// زرار المسح بيسأل الأول دايمًا
 Future<bool> askAndRun(BuildContext c, Store s, String question, String yes, String action, Json body, {String? ok}) async =>
     await confirm(c, question, yes) && c.mounted && await run(c, s, action, body, ok: ok);
-
-class Section extends StatelessWidget {
-  const Section(this.title, {super.key, this.action});
-  final String title;
-  final Widget? action;
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
-        child: Row(children: [
-          Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
-          ?action,
-        ]),
-      );
-}
-
-class Panel extends StatelessWidget {
-  const Panel({super.key, required this.child, this.color = Colors.white, this.onTap});
-  final Widget child;
-  final Color color;
-  final VoidCallback? onTap;
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: Material(
-          color: color,
-          borderRadius: BorderRadius.circular(18),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.all(16), child: child)),
-        ),
-      );
-}
-
-class Empty extends StatelessWidget {
-  const Empty(this.text, {super.key});
-  final String text;
-  @override
-  Widget build(BuildContext context) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-      child: Text(text, textAlign: TextAlign.center, style: const TextStyle(color: Colors.black54, height: 1.5)));
-}
-
-/// قائمة صفحة موحدة: سحب للتحديث + مساحة تحت الزرار العايم
-class PageList extends StatelessWidget {
-  const PageList({super.key, required this.store, required this.children});
-  final Store store;
-  final List<Widget> children;
-  @override
-  Widget build(BuildContext context) => RefreshIndicator(
-      onRefresh: store.refresh,
-      child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-          children: children));
-}
 
 const _emoji = {
   'طماطم': '🍅', 'خيار': '🥒', 'بطاطس': '🥔', 'بصل': '🧅', 'توم': '🧄', 'ثوم': '🧄', 'جزر': '🥕', 'فلفل': '🌶️',

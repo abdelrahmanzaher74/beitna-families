@@ -1,7 +1,13 @@
 import 'package:beitna/book.dart';
+import 'package:beitna/front.dart' show skyAt;
+import 'package:beitna/lessons.dart' show slotLines;
+import 'package:beitna/locate.dart' show whereWentSilent;
+import 'package:beitna/map.dart' show far;
 import 'package:beitna/notifs.dart';
+import 'package:beitna/people.dart' show whatsapp;
 import 'package:beitna/store.dart';
 import 'package:beitna/ui.dart';
+import 'package:beitna/week.dart' show suggestMenu;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -69,6 +75,65 @@ void main() {
     expect(prefs.getInt('last_notification'), 5);
   });
 
+  test('الجدول والتوصيل والرجوع: كل واحد بيفتكر اللي عليه هو', () {
+    Json of(int me) => {
+          'me': {'id': me},
+          'people': [{'id': 1, 'name': 'عمر'}, {'id': 2, 'name': 'منى'}, {'id': 3, 'name': 'يوسف'}],
+          'routine': [
+            {
+              'user': 3, 'title': 'سباحة', 'icon': '🏊', 'days': [DateTime.monday, DateTime.wednesday], 'time': '17:00', 'place': 'النادي', 'driver': 1,
+              'rides': {'2026-12-30': 2}, // الأربع ده بس منى هتوصّل
+            }
+          ],
+          'asks': [
+            {'user': 3, 'ask': 'outing', 'status': 'yes', 'until': DateTime(2026, 12, 28, 20).millisecondsSinceEpoch ~/ 1000},
+            {'user': 3, 'ask': 'outing', 'status': 'open', 'until': DateTime(2026, 12, 28, 21).millisecondsSinceEpoch ~/ 1000},
+          ],
+        };
+    List<(DateTime, bool)> due(int me) => [for (final r in buildReminders(of(me), now)) (r.at, r.title.contains('توصيل'))];
+    final mon = DateTime(2026, 12, 28, 16, 15), wed = DateTime(2026, 12, 30, 16, 15);
+    expect(due(1), [(mon, true)]);
+    expect(due(2), [(wed, true)]);
+    expect(due(3), [(mon, false), (DateTime(2026, 12, 28, 19, 45), false), (wed, false)]);
+  });
+
+  test('خدمة المكان سكتت: بنفكّره مرة واحدة، وبالنهار بس', () async {
+    final noon = DateTime(2026, 12, 28, 12);
+    Future<List<bool>> ask(int hoursAgo, List<DateTime> times, {bool here = true}) async {
+      SharedPreferences.setMockInitialValues({'where_here': here, 'where_at': noon.subtract(Duration(hours: hoursAgo)).millisecondsSinceEpoch ~/ 1000});
+      final prefs = await SharedPreferences.getInstance();
+      return [for (final t in times) await whereWentSilent(prefs, t, wait: Duration.zero)];
+    }
+
+    expect(await ask(1, [noon]), [false]);
+    expect(await ask(4, [noon, noon.add(const Duration(minutes: 15))]), [true, false]);
+    expect(await ask(4, [DateTime(2026, 12, 28, 23), DateTime(2026, 12, 29, 3), DateTime(2026, 12, 29, 9)]), [false, false, true]);
+    expect(await ask(4, [noon], here: false), [false]);
+    // داس «وقّف» بنفسه: الخدمة بتمسح where_at، ومانزنّش عليه
+    SharedPreferences.setMockInitialValues({'where_here': true});
+    expect(await whereWentSilent(await SharedPreferences.getInstance(), noon, wait: Duration.zero), false);
+  });
+
+  test('اختارلي الأسبوع: الأيام الفاضية بس، واللي مكوناته عندنا الأول، ومن غير تكرار', () {
+    Json dish(int id, String name, List<String> missing) => {'id': id, 'name': name, 'missing': missing};
+    final all = [dish(1, 'بشاميل', ['دقيق', 'لحمة']), dish(2, 'كشري', []), dish(3, 'شوربة', ['جزر']), dish(4, 'فراخ', [])];
+    final got = suggestMenu(all, {'2026-12-29': {'text': 'فراخ', 'recipe': 4}}, DateTime(2026, 12, 28, 22), days: 4);
+    expect({for (final e in got.entries) isoDay(e.key): e.value['name']}, {'2026-12-28': 'كشري', '2026-12-30': 'شوربة', '2026-12-31': 'بشاميل'});
+    expect(suggestMenu(const [], const {}, now), isEmpty);
+  });
+
+  test('مسافات، مواعيد، واتساب، ولون السما طول اليوم', () {
+    expect([40, 200, 999, 1500, 4000].map(far), ['40 متر', '200 متر', '1000 متر', '1.5 كم', '4 كم']);
+    final week = [for (var d = 1; d <= 7; d++) {'day': d, 'time': '19:30'}];
+    expect(slotLines(week), ['كل يوم 7:30\u00A0م']);
+    expect(slotLines([...week.take(2), {'day': 5, 'time': '17:00'}]), ['الاتنين والتلات 7:30\u00A0م', 'الجمعة 5:00\u00A0م']);
+    expect(['0100 000 0000', '+20 100 000 0000', '0020 1000000000', '123', ''].map(whatsapp), ['201000000000', '201000000000', '201000000000', null, null]);
+    for (var h = 0.0; h < 24; h += .25) {
+      expect(skyAt(h).top.a, 1);
+    }
+    expect([1.0, 12.0, 23.9].map((h) => skyAt(h).dark), [true, false, true]);
+  });
+
   test('عنوان السيرفر', () {
     expect(normalizeBase(' Name.Example.com/ '), 'https://name.example.com');
     expect(normalizeBase('http://name.example.com'), 'https://name.example.com'); // عمره ما يبقى من غير تشفير
@@ -110,7 +175,7 @@ void main() {
     expect([1, 2, 3, 11].map(times), ['مرة', 'مرتين', '3 مرات', '11 مرة']);
     expect([0, 1, 2, 10, 11].map(itemCount), ['0 صنف', 'صنف واحد', 'صنفين', '10 أصناف', '11 صنف']);
     expect([1, 2, 3, 10, 11, 14].map(every), ['كل يوم', 'كل يومين', 'كل 3 أيام', 'كل 10 أيام', 'كل 11 يوم', 'كل أسبوعين']);
-    expect(clock(DateTime(2026, 1, 1, 0, 5)), '12:05 ص');
+    expect(clock(DateTime(2026, 1, 1, 0, 5)), '12:05\u00A0ص');
     expect([-11, -3, -2, 0, 1, 2, 3, 11].map(inDays),
         ['متأخر 11 يوم', 'متأخر 3 أيام', 'متأخر يومين', 'النهاردة', 'بكرة', 'بعد يومين', 'بعد 3 أيام', 'بعد 11 يوم']);
   });

@@ -30,7 +30,7 @@ class QuietCard extends StatelessWidget {
         final faces = Wrap(spacing: 6, runSpacing: 6, children: [for (final id in inside) Face(s, id, size: 30)]);
         if (on) {
           return Panel(
-            color: const Color(0xFFDCEBF5),
+            color: dew,
             onTap: () => openQuiet(context, s),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text('📵 فاضل ${howLong(minutesLeft(q!))} من غير موبايلات', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
@@ -52,7 +52,7 @@ class QuietCard extends StatelessWidget {
             Text(q == null ? '📵 ساعة من غير موبايلات' : '👏 كملتوا ${howLong(q['minutes'])} من غير موبايلات',
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
             if (q == null)
-              const Text('سيبوا الموبايلات على جنب واقعدوا سوا. لو اتنين أو أكتر كملوا للآخر، الشجرة بتاخد ثمرة.', style: TextStyle(color: Colors.black54, height: 1.5))
+              const Text('سيبوا الموبايلات على جنب واقعدوا سوا. لو اتنين أو أكتر كملوا للآخر، الشجرة بتاخد ثمرة.', style: TextStyle(color: soft, height: 1.5))
             else ...[const SizedBox(height: 8), faces],
             const SizedBox(height: 10),
             Wrap(spacing: 8, children: [
@@ -87,7 +87,7 @@ class QuietPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: const Color(0xFFE4F2F3),
+        backgroundColor: dew,
         appBar: AppBar(backgroundColor: Colors.transparent),
         body: ListenableBuilder(listenable: s, builder: (context, _) => Ticking((context) => _body(context, quietOf(s)))),
       );
@@ -174,7 +174,7 @@ class CapsulesPage extends StatelessWidget {
           IconButton(
               tooltip: 'مسح',
               visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.close, size: 20, color: Colors.black45),
+              icon: const Icon(Icons.close, size: 20, color: pale),
               onPressed: () => askAndRun(context, s, shut ? 'نمسح الرسالة قبل ما تتفتح؟' : 'نمسح الرسالة عند العيلة كلها؟', 'امسح', 'capsule_delete', {'id': c['id']})),
       ]),
     );
@@ -255,7 +255,7 @@ Future<void> pickSeasons(BuildContext context, Store s) => sheet(
         builder: (context, _) {
           final have = {for (final o in s.list('occasions')) if (o['code'] != null) o['code'] as String: o};
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Text('اختاروا اللي بتتجمعوا فيه. التواريخ بتتحسب لوحدها كل سنة، والهجري ممكن يفرق يوم عن الرؤية.', style: TextStyle(color: Colors.black54, height: 1.5)),
+            const Text('اختاروا اللي بتتجمعوا فيه. التواريخ بتتحسب لوحدها كل سنة، والهجري ممكن يفرق يوم عن الرؤية.', style: TextStyle(color: soft, height: 1.5)),
             const SizedBox(height: 8),
             for (final x in seasons.entries)
               SwitchListTile(

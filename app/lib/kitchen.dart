@@ -103,7 +103,7 @@ class _Item extends StatelessWidget {
         child: Column(children: [
           Text(emojiFor(item['name']), style: const TextStyle(fontSize: 32, height: 1.25)),
           Text(item['name'], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
-          Text('${num2(item['qty'])} ${item['unit']}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
+          Text('${num2(item['qty'])} ${item['unit']}', style: const TextStyle(fontSize: 12, color: soft)),
         ]),
       );
 }
@@ -235,16 +235,15 @@ class ShoppingPage extends StatelessWidget {
       ]),
       const SizedBox(height: 12),
       if (list.isEmpty) const Empty('مفيش طلبات. ضيف أي حاجة ناقصة والعيلة كلها هتشوفها'),
-      for (final i in list)
-        CheckboxListTile(
+      if (list.isNotEmpty) Panel(padding: const EdgeInsets.symmetric(vertical: 4), child: Column(children: [for (final i in list) CheckboxListTile(
             value: i['done'] == 1,
             controlAffinity: ListTileControlAffinity.leading,
             onChanged: edit ? (_) => run(context, s, 'shop_toggle', {'id': i['id']}) : null,
             title: Text('${emojiFor(i['name'])} ${i['name']}',
                 style: i['done'] == 1
-                    ? const TextStyle(decoration: TextDecoration.lineThrough, color: Colors.black45)
+                    ? const TextStyle(decoration: TextDecoration.lineThrough, color: pale)
                     : null),
-            subtitle: Text(s.nameOf(i['user']))),
+            subtitle: Text(s.nameOf(i['user'])))])),
       if (edit && list.any((i) => i['done'] == 1))
         TextButton(onPressed: () => run(context, s, 'shop_clear', {}), child: const Text('امسح اللي اتجاب')),
     ]);
@@ -281,7 +280,7 @@ class RecipesPage extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(r['name'], style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 4),
-        Text((r['ingredients'] as List).join('، '), style: const TextStyle(color: Colors.black54)),
+        Text((r['ingredients'] as List).join('، '), style: const TextStyle(color: soft)),
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 4, children: [
           if (edit)

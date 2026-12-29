@@ -51,8 +51,8 @@ class KhatmaPage extends StatelessWidget {
             child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text('$n', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: read ? Colors.white : Colors.black87)),
-                  if (p != null) Text('${read ? '✓ ' : ''}${s.nameOf(p[0])}', style: TextStyle(fontSize: 12, color: read ? Colors.white : Colors.black87)),
+                  Text('$n', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: read ? Colors.white : ink)),
+                  if (p != null) Text('${read ? '✓ ' : ''}${s.nameOf(p[0])}', style: TextStyle(fontSize: 12, color: read ? Colors.white : ink)),
                 ])),
           ),
         ),

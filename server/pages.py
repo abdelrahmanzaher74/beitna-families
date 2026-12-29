@@ -19,11 +19,11 @@ COUNTS = {
 }
 
 STYLE = """
-body { margin: 0; background: #F1F6F4; color: #1d2b27; font: 17px/1.8 "Segoe UI", Tahoma, Roboto, sans-serif; }
+body { margin: 0; background: #EEF2F7; color: #1E2B4A; font: 17px/1.8 "Segoe UI", Tahoma, Roboto, sans-serif; }
 main { max-width: 680px; margin: 0 auto; padding: 24px 20px 64px; }
-h1 { color: #17594A; font-size: 32px; line-height: 1.4; margin: 0; }
-h2 { color: #17594A; font-size: 23px; margin: 44px 0 10px; break-after: avoid; }
-.cover { text-align: center; padding: 40px 0 24px; border-bottom: 3px solid #17594A; }
+h1 { color: #1F5C49; font-size: 32px; line-height: 1.4; margin: 0; }
+h2 { color: #1F5C49; font-size: 23px; margin: 44px 0 10px; break-after: avoid; }
+.cover { text-align: center; padding: 40px 0 24px; border-bottom: 3px solid #1F5C49; }
 .cover p { margin: 4px 0; color: #51615b; }
 .year { font-size: 46px; font-weight: 800; line-height: 1.3; }
 .card { background: #fff; border-radius: 18px; padding: 16px; margin: 0 0 14px; break-inside: avoid; }
@@ -33,8 +33,8 @@ h2 { color: #17594A; font-size: 23px; margin: 44px 0 10px; break-after: avoid; }
 .by { color: #51615b; font-size: 14px; }
 .q { font-weight: 700; }
 table { width: 100%; border-collapse: collapse; }
-td { padding: 4px 0; } td:last-child { text-align: left; font-weight: 800; color: #17594A; }
-button { font: inherit; font-weight: 700; color: #fff; background: #17594A; border: 0; border-radius: 24px; padding: 10px 28px; cursor: pointer; }
+td { padding: 4px 0; } td:last-child { text-align: left; font-weight: 800; color: #1F5C49; }
+button { font: inherit; font-weight: 700; color: #fff; background: #1F5C49; border: 0; border-radius: 24px; padding: 10px 28px; cursor: pointer; }
 @page { margin: 14mm; }
 @media print { body { background: #fff; font-size: 14px; } main { padding: 0; } .screen { display: none; }
   .card { border: 1px solid #ccd6d2; } .card img { max-height: 110mm; } }

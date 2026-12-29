@@ -46,12 +46,15 @@ Future<void> finishEntry(BuildContext context, Store s, Json x, Json e) async {
 }
 
 class IconPicker extends StatelessWidget {
-  const IconPicker(this.value, this.onPick, {super.key});
+  const IconPicker(this.value, this.onPick, {super.key, this.first = const []});
   final String value;
+
+  /// أيقونات أقرب للشاشة دي، قبل الباقي
+  final List<String> first;
   final ValueChanged<String> onPick;
   @override
   Widget build(BuildContext context) => Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final i in {value, ...icons})
+        for (final i in {value, ...first, ...icons})
           InkWell(
               borderRadius: BorderRadius.circular(12),
               onTap: () => onPick(i),
@@ -179,10 +182,16 @@ class CustomPage extends StatelessWidget {
                     ])),
             ])),
       if (all.isEmpty) Empty(edit ? 'لسه فاضي. ضيف أول $one' : 'لسه فاضي'),
-      for (final e in open) _card(context, x, e, edit),
+      ..._cards(context, x, open, edit),
       if (done.isNotEmpty) const Section('خلص'),
-      for (final e in done) _card(context, x, e, edit),
+      ..._cards(context, x, done, edit),
     ]);
+  }
+
+  /// القوايم سطور في كارت واحد، والباقي كل واحد كارته
+  List<Widget> _cards(BuildContext context, Json x, List<Json> all, bool edit) {
+    final cards = [for (final e in all) _card(context, x, e, edit)];
+    return x['template'] != 'list' || cards.isEmpty ? cards : [Panel(padding: const EdgeInsets.fromLTRB(14, 4, 6, 4), child: Column(children: cards))];
   }
 
   Widget _card(BuildContext context, Json x, Json e, bool edit) {
@@ -200,7 +209,7 @@ class CustomPage extends StatelessWidget {
         child: ListTile(
           contentPadding: EdgeInsets.zero,
           leading: Checkbox(value: done, onChanged: edit || mine ? (_) => run(context, s, 'entry_done', {'id': e['id']}) : null),
-          title: Text(tidy(e['title']), style: done ? const TextStyle(decoration: TextDecoration.lineThrough, color: Colors.black45) : null),
+          title: Text(tidy(e['title']), style: done ? const TextStyle(decoration: TextDecoration.lineThrough, color: pale) : null),
           subtitle: '${e['note']}'.isEmpty ? null : Text(tidy(e['note'])),
           trailing: e['person'] == null ? null : Face(s, e['person'], size: 28),
           onTap: edit ? change : null,
@@ -222,7 +231,7 @@ class CustomPage extends StatelessWidget {
                   ? 'الصلاحية ${left < 0 ? 'خلصت' : dateOnly(DateTime.parse(e['due']))}'
                   : '${inDays(left)}${left.abs() > 2 ? ' (${DateTime.parse(e['due']).day}/${DateTime.parse(e['due']).month})' : ''}'
                       '${e['every_days'] > 0 ? '، ${every(e['every_days'])}' : ''}',
-              style: TextStyle(color: late ? tomato : Colors.black54, fontWeight: late ? FontWeight.w700 : null)),
+              style: TextStyle(color: late ? tomato : soft, fontWeight: late ? FontWeight.w700 : null)),
         if ('${e['note']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(tidy(e['note']), style: const TextStyle(height: 1.5))),
         Calls('${e['title']}\n${e['note']}'),
         if (e['person'] != null)

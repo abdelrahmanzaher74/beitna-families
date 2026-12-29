@@ -5,12 +5,13 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'locate.dart' show forgetWhere;
 import 'notifs.dart';
 
 typedef Json = Map<String, dynamic>;
 
 /// آخر رد محفوظ على الموبايل. زوّد الرقم لو شكل الرد اتغير، عشان النسخة الجديدة ماتقراش القديم.
-const _cache = 'state-2';
+const _cache = 'state-3';
 
 /// عنوان السيرفر جوه التطبيق نفسه: flutter build apk --dart-define=SERVER=https://...
 /// لو فاضي (نسخة تجربة) التطبيق بيسأل عنه.
@@ -60,6 +61,16 @@ Future<Json> apiCall(String base, String path, {String? token, Json? body}) asyn
   return j;
 }
 
+/// مين مين في العيلة. دي غير صاحب العيلة والمسؤول: دول صلاحيات
+const relations = {'mom': 'ماما', 'dad': 'بابا', 'son': 'ابن', 'daughter': 'بنت', 'grandpa': 'جدو', 'grandma': 'تيتة', 'man': 'قريب', 'woman': 'قريبة'};
+const kids = {'son', 'daughter'}, _women = {'mom', 'daughter', 'grandma', 'woman'};
+
+/// «خرج» ولا «خرجت». any: للي صفته لسه ماتحددتش
+String say(Json? p, String he, String she, [String? any]) {
+  final r = p?['relation'];
+  return _women.contains(r) ? she : r != null || any == null ? he : any;
+}
+
 class Store extends ChangeNotifier {
   Store(this.prefs) {
     base = kIsWeb ? Uri.base.origin : (bakedServer.isNotEmpty ? bakedServer : prefs.getString('base'));
@@ -95,6 +106,14 @@ class Store extends ChangeNotifier {
   List<Json> list(String k) => List<Json>.from(state?[k] ?? const []);
   Json map(String k) => (state?[k] as Json?) ?? {};
   List<Json> get people => list('people');
+  Json? person(int? id) => people.where((p) => p['id'] == id).firstOrNull;
+  String? get relation => me['relation'];
+  bool get isParent => relation == 'mom' || relation == 'dad';
+  bool get isKid => kids.contains(relation);
+  List<Json> get children => people.where((p) => kids.contains(p['relation'])).toList();
+  List<Json> get parents => people.where((p) => p['relation'] == 'mom' || p['relation'] == 'dad').toList();
+  List<Json> get adults => people.where((p) => !kids.contains(p['relation'])).toList();
+  Json? where(int id) => map('where')['$id'];
   Json? section(String id) => list('sections').where((x) => x['id'] == id).firstOrNull;
   bool sees(String id) => section(id) != null;
   bool can(String id) => section(id)?['level'] == 2;
@@ -155,6 +174,7 @@ class Store extends ChangeNotifier {
       await prefs.remove(k);
     }
     await cancelReminders();
+    await forgetWhere(prefs);
     notifyListeners();
   }
 
@@ -199,7 +219,7 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Object _planned(Json? s) => jsonEncode([s?['cash']?['next_due'], s?['students'], s?['plans'], s?['sections'], s?['quiet']]);
+  Object _planned(Json? s) => jsonEncode([s?['cash']?['next_due'], s?['students'], s?['plans'], s?['sections'], s?['quiet'], s?['routine'], s?['asks']]);
 
   Future<void> _apply(Json s) async {
     final before = _planned(state);

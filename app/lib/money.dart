@@ -5,6 +5,10 @@ import 'ui.dart';
 
 const homeCategories = ['أكل وطلبات', 'فواتير', 'مواصلات', 'علاج', 'لبس', 'مدارس', 'تاني'];
 const myCategories = ['أكل برا', 'مواصلات', 'خروج', 'نت ورصيد', 'دراسة', 'تاني'];
+const _icons = {
+  'أكل وطلبات': '🛒', 'فواتير': '🧾', 'مواصلات': '🚕', 'علاج': '💊', 'لبس': '👕', 'مدارس': '🎒', //
+  'أكل برا': '🍔', 'خروج': '🎬', 'نت ورصيد': '📶', 'دراسة': '📚',
+};
 
 /// كارت فلوس البيت: فاضل كام، ومتى المرة الجاية
 class CashCard extends StatelessWidget {
@@ -53,10 +57,10 @@ class CashCard extends StatelessWidget {
     return Panel(
       color: late ? yolk : teal,
       child: DefaultTextStyle.merge(
-        style: TextStyle(color: late ? Colors.black87 : Colors.white),
+        style: TextStyle(color: late ? ink : Colors.white),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('الباقي من فلوس البيت'),
-          Text(money(cash['balance']), style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w800)),
+          Text(money(cash['balance']), style: figure),
           if (last == null)
             const Text('سجّل أول مرة تيجي فيها فلوس البيت، وإحنا هنعدّ الأيام ونفكّرك')
           else ...[
@@ -68,11 +72,11 @@ class CashCard extends StatelessWidget {
             const SizedBox(height: 14),
             Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
               FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: late ? teal : yolk, foregroundColor: late ? Colors.white : Colors.black87),
+                  style: FilledButton.styleFrom(backgroundColor: late ? teal : Colors.white, foregroundColor: late ? Colors.white : ink),
                   onPressed: take,
                   child: const Text('الفلوس وصلت')),
               TextButton(
-                  style: TextButton.styleFrom(foregroundColor: late ? Colors.black87 : Colors.white),
+                  style: TextButton.styleFrom(foregroundColor: late ? ink : Colors.white),
                   onPressed: cycle,
                   child: Text(days == 0 ? 'من غير تذكير' : every(days))),
             ]),
@@ -122,7 +126,7 @@ List<Widget> _spending(BuildContext context, Store s, String listKey, String mon
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Column(children: [
-              Row(children: [Expanded(child: Text(c['category'])), Text(money(c['total']))]),
+              Row(children: [Expanded(child: Text('${_icons[c['category']] ?? '📌'} ${c['category']}')), Text(money(c['total']), style: const TextStyle(fontWeight: FontWeight.w700))]),
               const SizedBox(height: 4),
               LinearProgressIndicator(value: total == 0 ? 0 : c['total'] / total, minHeight: 8, borderRadius: BorderRadius.circular(4), backgroundColor: mist),
             ]),
@@ -130,17 +134,28 @@ List<Widget> _spending(BuildContext context, Store s, String listKey, String mon
       ])),
     const Section('آخر المصاريف'),
     if (list.isEmpty) Empty(empty),
-    for (final e in list)
-      ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-        title: Text((e['note'] as String).isEmpty ? e['category'] : e['note'], maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text([if (listKey == 'expenses') s.nameOf(e['user']), e['category'], when(at(e['at']))].join('، ')),
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(money(e['amount']), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-          if (edit)
-            IconButton(tooltip: 'مسح', icon: const Icon(Icons.delete_outline), onPressed: () => askAndRun(context, s, 'نمسح المصروف ده؟', 'امسح', remove, {'id': e['id']})),
-        ]),
-      ),
+    if (list.isNotEmpty)
+      Panel(
+          padding: const EdgeInsets.fromLTRB(4, 6, 14, 6),
+          child: Column(children: [
+            for (final e in list)
+              Padding(
+                padding: EdgeInsets.fromLTRB(edit ? 0 : 10, 8, 0, 8),
+                child: Line(
+                    IconTile(_icons[e['category']] ?? '📌', size: 40),
+                    (e['note'] as String).isEmpty ? e['category'] : e['note'],
+                    [if (listKey == 'expenses') s.nameOf(e['user']), if ((e['note'] as String).isNotEmpty) e['category'], when(at(e['at']))].join('، '),
+                    end: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text(money(e['amount']), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                      if (edit)
+                        IconButton(
+                            tooltip: 'مسح',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.close_rounded, size: 20, color: pale),
+                            onPressed: () => askAndRun(context, s, 'نمسح المصروف ده؟', 'امسح', remove, {'id': e['id']})),
+                    ])),
+              ),
+          ])),
   ];
 }
 

@@ -15,6 +15,7 @@ const deeds = <String, (String, Color, String)>{
   'memories': ('ضفنا ذكرى', Color(0xFFE07FA6), 'صورة أو كلمة'),
   'thanks': ('شكرنا بعض', Color(0xFFFFF6E0), 'كلمة شكر لحد من العيلة'),
   'challenge': ('عملنا تحدي الأسبوع', Color(0xFFF08A24), 'اتنين أو أكتر عملوه'),
+  'dayoff': ('قسمنا شغل يوم أجازة', Color(0xFF9BC53D), 'يوم أجازة لماما أو بابا، والعيلة خدت الشغل كله'),
   'quiet': ('قعدنا من غير موبايلات', Color(0xFF63B7CE), 'اتنين أو أكتر كملوا القعدة للآخر'),
 };
 
@@ -23,7 +24,7 @@ const stageNames = ['لسه بذرة', 'نبتة صغيرة', 'شجيرة', 'ش�
 /// ثمرة لكل حاجة حصلت، وبحد أقصى عشان الشجرة ماتتزحمش
 List<Color> fruitsOf(Json did) => [
       for (final d in deeds.entries)
-        for (var i = 0; i < min(did[d.key] as int, 7); i++) d.value.$2
+        for (var i = 0; i < min(did[d.key] ?? 0, 7); i++) d.value.$2
     ];
 
 class TreePainter extends CustomPainter {
@@ -167,10 +168,10 @@ class GardenPage extends StatelessWidget {
       const SizedBox(height: 8),
       ClipRRect(
           borderRadius: BorderRadius.circular(22),
-          child: Container(color: const Color(0xFFE4F2F3), child: GrowingTree(now, height: 230))),
+          child: Container(color: dew, child: GrowingTree(now, height: 230))),
       const SizedBox(height: 12),
       Text(stageNames[now['stage']],
-          textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          textAlign: TextAlign.center, style: sign.copyWith(fontSize: 28)),
       const Text('شجرة واحدة للعيلة كلها، وكل سبت بتبدأوا واحدة جديدة', textAlign: TextAlign.center, style: faded),
       if (paperWeek(s) != null)
         Padding(
@@ -187,7 +188,7 @@ class GardenPage extends StatelessWidget {
                   margin: const EdgeInsets.only(top: 4),
                   width: 16,
                   height: 16,
-                  decoration: BoxDecoration(color: d.value.$2, shape: BoxShape.circle, border: Border.all(color: Colors.black12))),
+                  decoration: BoxDecoration(color: d.value.$2, shape: BoxShape.circle, border: Border.all(color: line))),
               const SizedBox(width: 12),
               Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -213,7 +214,7 @@ class GardenPage extends StatelessWidget {
                   borderRadius: BorderRadius.circular(18),
                   clipBehavior: Clip.antiAlias,
                   child: Column(children: [
-                    Expanded(child: Container(color: const Color(0xFFE4F2F3), child: GrowingTree(w))),
+                    Expanded(child: Container(color: dew, child: GrowingTree(w))),
                     Padding(padding: const EdgeInsets.all(8), child: Text(weekRange(w), style: faded.copyWith(fontSize: 13))),
                   ])),
           ]),

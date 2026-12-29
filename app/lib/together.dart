@@ -57,13 +57,17 @@ class TogetherPage extends StatelessWidget {
   Widget build(BuildContext context) => DefaultTabController(
         length: 5,
         child: Column(children: [
-          const TabBar(isScrollable: true, tabAlignment: TabAlignment.start, dividerColor: Colors.transparent, tabs: [
-            Tab(text: 'لمّات'),
-            Tab(text: 'ذكريات'),
-            Tab(text: 'قرايبنا'),
-            Tab(text: 'مناسبات'),
-            Tab(text: 'شكرًا'),
-          ]),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8),
+            child: TabBar(isScrollable: true, tabAlignment: TabAlignment.start, labelPadding: EdgeInsets.symmetric(horizontal: 14), tabs: [
+              Tab(height: 42, text: 'لمّات'),
+              Tab(height: 42, text: 'ذكريات'),
+              Tab(height: 42, text: 'قرايبنا'),
+              Tab(height: 42, text: 'مناسبات'),
+              Tab(height: 42, text: 'شكرًا'),
+            ]),
+          ),
+          const SizedBox(height: 4),
           Expanded(child: TabBarView(children: [_Plans(s), _Memories(s), _Relatives(s), _Occasions(s), _Thanks(s)])),
         ]),
       );
@@ -81,7 +85,7 @@ class _Plans extends StatelessWidget {
     return PageList(store: s, children: [
       const SizedBox(height: 8),
       Panel(
-        color: const Color(0xFFEDE7F6),
+        color: lilac,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('تحدي الأسبوع', style: faded),
           Text(ch['text'], style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800, height: 1.4)),
@@ -123,7 +127,7 @@ class _Plans extends StatelessWidget {
             IconButton(
                 tooltip: 'الغي اللمّة',
                 visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.close, size: 20, color: Colors.black45),
+                icon: const Icon(Icons.close, size: 20, color: pale),
                 onPressed: () => p['every'] > 0
                     ? _cancel(context, p)
                     : askAndRun(context, s, 'نلغي «${p['title']}»؟', 'الغيها', 'plan_delete', {'id': p['id']})),
@@ -290,19 +294,8 @@ class _MemoriesState extends State<_Memories> with AutomaticKeepAliveClientMixin
 
   Widget _capsules(BuildContext context) {
     final all = widget.s.list('capsules'), next = all.where((c) => c['left'] > 0).firstOrNull;
-    return Panel(
-        color: const Color(0xFFEDE7F6),
-        onTap: () => open(context, widget.s, 'رسايل للمستقبل', (_) => CapsulesPage(widget.s)),
-        child: Row(children: [
-          const Text('💌', style: TextStyle(fontSize: 28)),
-          const SizedBox(width: 12),
-          Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('رسايل للمستقبل', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-            Text(next == null ? 'اكتب لعيلتك رسالة تتفتح بعد سنة' : 'أقرب رسالة هتتفتح ${inDays(next['left'])}', style: faded),
-          ])),
-          const Icon(Icons.chevron_right, color: Colors.black38),
-        ]));
+    return LinkCard('💌', 'رسايل للمستقبل', next == null ? 'اكتب لعيلتك رسالة تتفتح بعد سنة' : 'أقرب رسالة هتتفتح ${inDays(next['left'])}',
+        color: lilac, tint: Colors.white, onTap: () => open(context, widget.s, 'رسايل للمستقبل', (_) => CapsulesPage(widget.s)));
   }
 
   Widget _card(BuildContext context, Json m) {
@@ -348,7 +341,7 @@ class _MemoriesState extends State<_Memories> with AutomaticKeepAliveClientMixin
                           setState(() => older.removeWhere((x) => x['id'] == m['id']));
                         }
                       },
-                      icon: const Icon(Icons.delete_outline, color: Colors.black45)),
+                      icon: const Icon(Icons.delete_outline, color: pale)),
               ]),
             ]),
           ),
@@ -475,7 +468,7 @@ class _Relatives extends StatelessWidget {
         Row(children: [
           Expanded(child: Text(r['name'], style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
           Text(left > 0 ? 'المكالمة الجاية ${inDays(left)}' : 'جه وقت المكالمة',
-              style: TextStyle(color: left > 0 ? Colors.black54 : tomato, fontWeight: left > 0 ? null : FontWeight.w700, fontSize: 13)),
+              style: TextStyle(color: left > 0 ? soft : tomato, fontWeight: left > 0 ? null : FontWeight.w700, fontSize: 13)),
         ]),
         if (calls.isEmpty) const Text('لسه محدش سجّل مكالمة', style: faded),
         for (final c in calls.take(2))
@@ -573,17 +566,10 @@ class _Occasions extends StatelessWidget {
         Panel(
             onTap: () => o['code'] != null ? pickSeasons(context, s) : sheet(context, 'تعديل المناسبة', (_) => _OccasionForm(s, o)),
             color: o['left'] == 0 ? cream : Colors.white,
-            child: Row(children: [
-              Text(occasionIcon(o), style: const TextStyle(fontSize: 30)),
-              const SizedBox(width: 14),
-              Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(occasionTitle(o), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                Text('${dateOf(o)}${o['age'] != null && o['age'] > 0 ? '، ${count(o['age'], 'سنة', 'سنتين', 'سنين')}' : ''}',
-                    style: faded),
-              ])),
-              Text(inDays(o['left']), style: TextStyle(fontWeight: FontWeight.w700, color: o['left'] <= 3 ? tomato : teal)),
-            ])),
+            padding: const EdgeInsets.all(14),
+            child: Line(IconTile(occasionIcon(o), tint: o['left'] == 0 ? Colors.white : mist), occasionTitle(o),
+                '${dateOf(o)}${o['age'] != null && o['age'] > 0 ? '، ${count(o['age'], 'سنة', 'سنتين', 'سنين')}' : ''}',
+                end: Text(inDays(o['left']), style: TextStyle(fontWeight: FontWeight.w700, color: o['left'] <= 3 ? tomato : teal)))),
     ]);
   }
 }
@@ -677,14 +663,14 @@ class _OccasionFormState extends State<_OccasionForm> {
 }
 
 // ---------------------------------------------------------------- شكرًا
+Future<void> sayThanks(BuildContext context, Store s, Json p) async {
+  final t = await askText(context, 'شكرًا يا ${p['name']}', label: 'على إيه؟ مثلًا: على الغدا الحلو', button: 'ابعت', lines: 2);
+  if (t != null && context.mounted) await run(context, s, 'thanks_add', {'target': p['id'], 'text': t}, ok: 'وصلت 💛');
+}
+
 class _Thanks extends StatelessWidget {
   const _Thanks(this.s);
   final Store s;
-
-  Future<void> say(BuildContext context, Json p) async {
-    final t = await askText(context, 'شكرًا يا ${p['name']}', label: 'على إيه؟ مثلًا: على الغدا الحلو', button: 'ابعت', lines: 2);
-    if (t != null && context.mounted) await run(context, s, 'thanks_add', {'target': p['id'], 'text': t}, ok: 'وصلت 💛');
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -701,7 +687,7 @@ class _Thanks extends StatelessWidget {
                 for (final p in others)
                   InkWell(
                       borderRadius: BorderRadius.circular(14),
-                      onTap: () => say(context, p),
+                      onTap: () => sayThanks(context, s, p),
                       child: Padding(
                           padding: const EdgeInsets.all(4),
                           child: Column(children: [Face(s, p['id'], size: 50), const SizedBox(height: 4), Text(p['name'])]))),
@@ -722,7 +708,7 @@ class _Thanks extends StatelessWidget {
             IconButton(
                 tooltip: 'مسح',
                 visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.close, size: 20, color: Colors.black45),
+                icon: const Icon(Icons.close, size: 20, color: pale),
                 onPressed: () => askAndRun(context, s, 'نمسحها؟', 'امسح', 'thanks_delete', {'id': t['id']})),
         ])),
     ]);

@@ -8,9 +8,9 @@ import 'crawl.dart';
 
 void main() {
   setUpAll(prepare);
-  crawl('omar', only: ['العيلة'], must: ['ابعته على واتساب', 'انسخ', 'ترقية لمسؤول', 'نقل ملكية العيلة', 'طلّع الكود', 'امسح العيلة كلها', 'كود استرجاع جديد', 'خط كبير', 'خصوصية بيانات العيلة']);
-  crawl('new', must: ['اعمل قسم يخص عيلتكم', 'يلا نبدأ > ساعة']);
-  crawl('ramadan', only: ['النهاردة', 'لمّتنا'], must: ['قعدة تانية', 'ضيف ذكرى منها > احفظها']);
+  crawl('omar', only: ['العيلة'], must: ['ابعته على واتساب', 'انسخ', 'ترقية لمسؤول', 'نقل ملكية العيلة', 'طلّع الكود', 'امسح العيلة كلها', 'كود استرجاع جديد', 'خط كبير', 'خصوصية بيانات العيلة', 'جدو', 'مسؤول معايا']);
+  crawl('new', must: ['اعمل قسم يخص عيلتكم', 'يلا نبدأ > ساعة', 'أنت مين في العيلة؟ > تيتة', 'ادعي أول واحد']);
+  crawl('ramadan', only: ['الرئيسية', 'لمّتنا'], must: ['قعدة تانية', 'ضيف ذكرى منها > احفظها']);
 
   testWidgets('خط كبير بيفضل بعد القفل، ومابيعديش الحد اللي الشاشات متجربة عليه', (t) => as('new', () async {
         double scale() => MediaQuery.textScalerOf(t.element(find.byType(NavigationBar))).scale(10) / 10;
@@ -44,7 +44,7 @@ void main() {
         await start(t, 'ramadan');
         expect(find.textContaining('رمضان كريم'), findsOneWidget);
         expect(find.text('معانا على الفطار النهاردة؟'), findsOneWidget);
-        await t.tap(find.byIcon(Icons.tune));
+        await t.tap(find.byIcon(Icons.tune_rounded));
         await t.pumpAndSettle();
         expect(t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'الغدا')).selected, isTrue);
       }));

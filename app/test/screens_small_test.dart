@@ -7,8 +7,8 @@ import 'crawl.dart';
 
 void main() {
   setUpAll(prepare);
-  crawl('mona', width: 320, text: 1.3, only: ['النهاردة', 'لمّتنا'], must: ['ابعت للعيلة', 'أنا معاكم']);
-  crawl('laila', width: 320, must: ['شنطة السفر', 'لمّ العيلة', 'ختمة العيلة']);
+  crawl('mona', width: 320, text: 1.3, only: ['الرئيسية', 'لمّتنا'], must: ['ابعت للعيلة', 'أنا معاكم']);
+  crawl('laila', width: 320, only: ['الرئيسية', 'لمّتنا', 'البيت', 'العيلة'], must: ['شنطة السفر', 'لمّ العيلة', 'ختمة العيلة']);
 
   testWidgets('كل طرق الدخول، ومنها كود الاسترجاع', (t) => as(null, () async {
         for (final way in ['اعمل عيلة جديدة', 'معايا كود دعوة', 'عندي حساب']) {
@@ -21,6 +21,13 @@ void main() {
             await t.tap(find.text(page));
             await c.settle(page);
             expect(find.text('أهلًا بيك في بيت عمر ومنى'), findsOneWidget);
+          }
+          if (way == 'اعمل عيلة جديدة') {
+            await t.tap(find.byType(FilledButton));
+            await c.settle('$way > من غير صفة');
+            expect(find.text('اختار أنت مين في العيلة'), findsOneWidget);
+            await t.tap(find.text('بابا'));
+            await c.settle('$way > بابا');
           }
           await t.tap(find.byType(FilledButton));
           await c.settle('$way > دخول');

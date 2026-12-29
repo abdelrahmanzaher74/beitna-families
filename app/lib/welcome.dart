@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'front.dart';
 import 'store.dart';
-import 'tree.dart';
 import 'ui.dart';
 
 /// أقسام البداية. الاسم والشرح هنا، والتفاصيل عند السيرفر.
@@ -29,6 +29,7 @@ class _WelcomePageState extends State<WelcomePage> {
   final chosen = {'money', 'fridge', 'shopping', 'meals'};
   _Step step = _Step.start;
   Json? invite;
+  String? relation;
   bool beta = false, busy = false, hidden = true;
   String? error;
 
@@ -80,7 +81,8 @@ class _WelcomePageState extends State<WelcomePage> {
   Future<void> submit() => guard(() async {
         switch (step) {
           case _Step.signup:
-            await widget.s.enter('signup', {...account, 'family': v('family'), 'beta': v('beta'), 'sections': chosen.toList()});
+            if (relation == null) throw ApiException('اختار أنت مين في العيلة', 0);
+            await widget.s.enter('signup', {...account, 'relation': relation, 'family': v('family'), 'beta': v('beta'), 'sections': chosen.toList()});
           case _Step.invite:
             invite = await apiCall(widget.s.base!, 'invite_info', body: {'code': v('code')});
             if (v('name').isEmpty) f['name']!.text = invite!['label'];
@@ -137,7 +139,7 @@ class _WelcomePageState extends State<WelcomePage> {
         onPopInvokedWithResult: (done, _) {
           if (!done) show(_Step.start);
         },
-        child: Scaffold(
+        child: step == _Step.start ? _first(context) : Scaffold(
           body: SafeArea(
             child: Center(
               child: SingleChildScrollView(
@@ -147,13 +149,8 @@ class _WelcomePageState extends State<WelcomePage> {
                   child: AutofillGroup(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       ...body(context),
-                      if (error != null)
-                        Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: tomato, fontWeight: FontWeight.w600))),
-                      if (step != _Step.start)
-                        TextButton(
-                            onPressed: busy ? null : () => show(_Step.start), child: const Text('رجوع')),
+                      _error(),
+                      TextButton(onPressed: busy ? null : () => show(_Step.start), child: const Text('رجوع')),
                     ]),
                   ),
                 ),
@@ -163,10 +160,45 @@ class _WelcomePageState extends State<WelcomePage> {
         ),
       );
 
+  Widget _error() => error == null
+      ? const SizedBox()
+      : Padding(
+          padding: const EdgeInsets.only(top: 12), child: Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: tomato, fontWeight: FontWeight.w700)));
+
+  /// أول شاشة: البيت كله، والأبواب تحت الشبابيك
+  Widget _first(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: skyAt(hourOf(DateTime.now())).dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+        child: Scaffold(
+          backgroundColor: sand,
+          body: SingleChildScrollView(
+            child: Column(children: [
+              const WelcomeFront(),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 10, 24, 32),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (askServer) field('server', 'عنوان السيرفر', english: true, help: 'نسخة تجربة: زي 192.168.1.5 أو name.example.com'),
+                    FilledButton(
+                        style: FilledButton.styleFrom(minimumSize: const Size(64, 56)), onPressed: busy ? null : () => go(_Step.signup), child: const Text('اعمل عيلة جديدة')),
+                    const SizedBox(height: 10),
+                    OutlinedButton(
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(64, 56), side: BorderSide.none), onPressed: busy ? null : () => go(_Step.invite), child: const Text('معايا كود دعوة')),
+                    const SizedBox(height: 4),
+                    TextButton(style: TextButton.styleFrom(foregroundColor: const Color(0xFF4A2F12)), onPressed: busy ? null : () => go(_Step.login), child: const Text('عندي حساب')),
+                    _error(),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      );
+
   Widget title(String t, [String? sub]) => Padding(
         padding: const EdgeInsets.only(bottom: 20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(t, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, color: teal)),
+          Text(t, style: sign.copyWith(fontSize: 34)),
           if (sub != null) Text(sub, style: faded.copyWith(height: 1.5)),
         ]),
       );
@@ -177,29 +209,16 @@ class _WelcomePageState extends State<WelcomePage> {
   Widget privacy() => TextButton(onPressed: () => openPrivacy(context, widget.s), child: const Text('خصوصية بيانات العيلة'));
 
   List<Widget> body(BuildContext context) => switch (step) {
-        _Step.start => [
-            ExcludeSemantics(
-                child: SizedBox(
-                    height: 210,
-                    child: CustomPaint(
-                        painter: TreePainter(5, [for (var i = 0; i < 3; i++) for (final d in deeds.values) d.$2], hill: false)))),
-            Text('بيتنا',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w800, color: teal)),
-            const SizedBox(height: 4),
-            const Text('عشان العيلة ترجع تتجمع', textAlign: TextAlign.center, style: TextStyle(fontSize: 17)),
-            const SizedBox(height: 28),
-            if (askServer) field('server', 'عنوان السيرفر', english: true, help: 'نسخة تجربة: زي 192.168.1.5 أو name.example.com'),
-            FilledButton(onPressed: busy ? null : () => go(_Step.signup), child: const Text('اعمل عيلة جديدة')),
-            const SizedBox(height: 10),
-            OutlinedButton(onPressed: busy ? null : () => go(_Step.invite), child: const Text('معايا كود دعوة')),
-            TextButton(onPressed: busy ? null : () => go(_Step.login), child: const Text('عندي حساب')),
-          ],
+        _Step.start => const [],
         _Step.signup => [
             title('عيلة جديدة', 'أنت هتبقى صاحب العيلة، وبعدها تدعي الباقي بكود لكل واحد.'),
             if (beta) field('beta', 'كود التجربة', english: true, capital: true),
             field('family', 'اسم العيلة', help: 'مثلًا: بيت الحاج محمود'),
             field('name', 'اسمك', help: 'زي ما العيلة بتناديك'),
+            const Text('أنت مين في العيلة؟', style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            Pick<String?>(relations, relation, (v) => setState(() => relation = v)),
+            const SizedBox(height: 14),
             ...account_,
             const Section('محتاجين إيه في البيت؟'),
             const Text('تقدروا تغيّروا ده في أي وقت، وتعملوا أقسام بنفسكم.', style: faded),
@@ -216,12 +235,15 @@ class _WelcomePageState extends State<WelcomePage> {
             privacy(),
           ],
         _Step.invite => [
-            title('كود الدعوة', 'اللي عمل العيلة بعتهولك. شكله زي ABCD-EFGH-JKMN'),
+            title('كود الدعوة', 'هتلاقيه في الرسالة اللي وصلتك من العيلة.\nشكله زي ABCD-EFGH-JKMN'),
             field('code', 'الكود', english: true, capital: true, last: true),
             send('كمّل'),
           ],
         _Step.join => [
-            title('أهلًا بيك في ${invite?['family']}', 'اختار اسم مستخدم وباسورد تدخل بيهم بعد كده.'),
+            // شباكه منوّر في بيتهم من قبل ما يدخل
+            Panel(color: sand, padding: const EdgeInsets.fromLTRB(8, 16, 8, 8), child: Center(child: WindowFor(invite?['relation'], size: const Size(132, 114)))),
+            const SizedBox(height: 14),
+            title('أهلًا بيك في ${invite?['family']}', '${invite?['relation'] == null ? '' : 'داخل بصفتك: ${relations[invite!['relation']]}. '}اختار اسم مستخدم وباسورد تدخل بيهم بعد كده.'),
             field('name', 'اسمك', help: 'زي ما العيلة بتناديك'),
             ...account_,
             send('ادخل العيلة'),
@@ -276,7 +298,7 @@ class RecoveryPage extends StatelessWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Text('احفظ الكود ده', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, color: teal)),
+                  Text('احفظ الكود ده', style: sign.copyWith(fontSize: 34)),
                   const SizedBox(height: 8),
                   const Text('لو نسيت الباسورد، ده الحاجة الوحيدة اللي بترجّعك لعيلتك. مش هيظهر تاني، فخده صورة أو اكتبه في ورقة.',
                       style: TextStyle(height: 1.6)),

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'people.dart' show RelationPick, relationOf;
 import 'store.dart';
 import 'ui.dart';
 import 'welcome.dart' show CodeBox;
@@ -35,16 +36,10 @@ class FamilyPage extends StatelessWidget {
           onTap: s.isManager && (s.isOwner || p['role'] == 'member')
               ? () => open(context, s, p['name'], (_) => _MemberPage(s, p['id'], key: ValueKey(p['id'])))
               : null,
-          child: Row(children: [
-            Face(s, p['id'], size: 42),
-            const SizedBox(width: 14),
-            Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${p['name']}${p['id'] == s.myId ? ' (أنت)' : ''}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-              Text([roles[p['role']]!, if (p['username'] != null) '${p['username']}'].join('، '), style: faded),
-            ])),
-            if (s.isManager && (s.isOwner || p['role'] == 'member')) const Icon(Icons.chevron_right, color: Colors.black38),
-          ]),
+          padding: const EdgeInsets.all(14),
+          child: Line(Face(s, p['id'], size: 48), '${p['name']}${p['id'] == s.myId ? ' (أنت)' : ''}',
+              [if (relationOf(p).isNotEmpty) relationOf(p), if (p['role'] != 'member' || relationOf(p).isEmpty) roles[p['role']]!].join('، '),
+              end: s.isManager && (s.isOwner || p['role'] == 'member') ? go : null),
         ),
       if (s.isManager) ...[
         FilledButton.icon(
@@ -53,17 +48,19 @@ class FamilyPage extends StatelessWidget {
             label: const Text('ادعي حد من العيلة')),
         if (invites.isNotEmpty) const Section('دعوات لسه ما اتستخدمتش'),
         for (final i in invites)
-          ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-              title: Text(i['label']),
-              subtitle: Text('${roles[i['role']]}، بتخلص ${when(at(i['expires']))}'),
-              trailing: TextButton(
-                  onPressed: () => askAndRun(context, s, 'نلغي دعوة ${i['label']}؟ الكود هيبطّل يشتغل.', 'الغيها', 'invite_cancel', {'id': i['id']}),
-                  child: const Text('الغي'))),
+          Panel(
+              padding: const EdgeInsets.fromLTRB(6, 10, 14, 10),
+              child: Line(
+                  const IconTile(Icons.mail_outline_rounded),
+                  i['label'],
+                  [if (relationOf(i).isNotEmpty && relationOf(i) != i['label']) relationOf(i), if (i['role'] != 'member') roles[i['role']]!, 'بتخلص ${when(at(i['expires']))}'].join('، '),
+                  end: TextButton(
+                      onPressed: () => askAndRun(context, s, 'نلغي دعوة ${i['label']}؟ الكود هيبطّل يشتغل.', 'الغيها', 'invite_cancel', {'id': i['id']}),
+                      child: const Text('الغي')))),
       ],
       const Section('حسابي'),
       Panel(child: _Account(s)),
-      const Center(child: Text('نسخة تجريبية', style: TextStyle(color: Colors.black38, fontSize: 12))),
+      const Center(child: Text('نسخة تجريبية', style: TextStyle(color: pale, fontSize: 12))),
     ]);
   }
 }
@@ -232,6 +229,7 @@ class _InviteForm extends StatefulWidget {
 class _InviteFormState extends State<_InviteForm> {
   final name = TextEditingController();
   String role = 'member';
+  String? relation;
   late Map<String, int> levels = defaults('member');
   final changed = <String>{};
   String? code;
@@ -248,11 +246,31 @@ class _InviteFormState extends State<_InviteForm> {
     super.dispose();
   }
 
+  /// ماما وبابا بيبقوا مسؤولين من الأول، والأولاد مابيشوفوش فلوس البيت. وكله بيتغير من تحت
+  void pick(String? r) => setState(() {
+        final old = relations[relation];
+        relation = r;
+        if (name.text.trim().isEmpty || name.text == old) name.text = const {'mom', 'dad', 'grandpa', 'grandma'}.contains(r) ? relations[r]! : '';
+        setRole(widget.s.isOwner && const {'mom', 'dad'}.contains(r) ? 'admin' : 'member');
+      });
+
+  void setRole(String r) {
+    role = r;
+    levels = defaults(r);
+    changed.clear();
+    if (r == 'member' && kids.contains(relation) && levels.containsKey('money')) {
+      levels['money'] = 0;
+      changed.add('money');
+    }
+  }
+
   Future<void> create() async {
+    if (relation == null) return toast(context, 'اختار هو مين في العيلة');
     try {
       final r = await widget.s.act('invite_create', {
         'label': name.text,
         'role': role,
+        'relation': relation,
         'levels': {for (final k in changed) k: levels[k]},
       });
       if (mounted) setState(() => code = r['code']);
@@ -281,14 +299,14 @@ class _InviteFormState extends State<_InviteForm> {
       ]);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      TextField(controller: name, decoration: const InputDecoration(labelText: 'لمين؟', helperText: 'مثلًا: ماما')),
+      // ماما وبابا بيشوفوا مكان الأولاد، فصاحب العيلة بس اللي يدعيهم
+      Pick<String?>({for (final r in relations.entries) if (s.isOwner || (r.key != 'mom' && r.key != 'dad')) r.key: r.value}, relation, pick),
+      const SizedBox(height: 14),
+      TextField(controller: name, decoration: const InputDecoration(labelText: 'الاسم', helperText: 'زي ما بتنادوه في البيت')),
       if (s.isOwner) ...[
-        const SizedBox(height: 12),
-        Pick({'member': 'عضو', 'admin': 'مسؤول معايا'}, role, (r) => setState(() {
-              role = r;
-              levels = defaults(r);
-              changed.clear();
-            })),
+        const SizedBox(height: 14),
+        Pick({'member': 'عضو', 'admin': 'مسؤول معايا'}, role, (r) => setState(() => setRole(r))),
+        const SizedBox(height: 6),
         Text(role == 'admin' ? 'المسؤول بيدعي ناس ويعمل أقسام ويظبط الصلاحيات.' : 'العضو بيستخدم الأقسام المفتوحة ليه بس.', style: faded),
       ],
       const Section('مسموح بإيه؟'),
@@ -337,11 +355,13 @@ class _MemberPageState extends State<_MemberPage> {
     final me = p['id'] == s.myId;
     return PageList(store: s, children: [
       const SizedBox(height: 8),
-      Row(children: [
-        Face(s, p['id'], size: 56),
-        const SizedBox(width: 14),
-        Expanded(child: Text('${roles[p['role']]}\n${p['username']}', style: faded.copyWith(height: 1.5))),
-      ]),
+      Line(Face(s, p['id'], size: 56), roles[p['role']]!, '${p['username']}'),
+      if (s.isOwner) ...[
+        const Section('مين في العيلة؟'),
+        RelationPick(s, p),
+        const SizedBox(height: 8),
+        const Text('ماما وبابا بيردوا على طلبات الأولاد، ويشوفوا مكانهم لما يشغّلوه.', style: faded),
+      ],
       const Section('الصلاحيات'),
       Panel(
           child: LevelsEditor(s, Map<String, int>.from(p['levels']),
