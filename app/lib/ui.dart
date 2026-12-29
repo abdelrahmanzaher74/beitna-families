@@ -1,6 +1,12 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'phones.dart';
 import 'store.dart';
+
+export 'phones.dart';
 
 const teal = Color(0xFF17594A);
 const yolk = Color(0xFFFFC145);
@@ -38,6 +44,17 @@ String inDays(int n) => switch (n) {
       > 0 => n <= 10 ? 'بعد $n أيام' : 'بعد $n يوم',
       _ => -n <= 10 ? 'متأخر ${-n} أيام' : 'متأخر ${-n} يوم',
     };
+
+/// "3 مرات"، "دقيقتين": العدد في العربي بيغيّر شكل الكلمة
+String count(int n, String one, String two, String few) => switch (n) { 1 => one, 2 => two, >= 3 && <= 10 => '$n $few', _ => '$n $one' };
+String times(int n) => count(n, 'مرة', 'مرتين', 'مرات');
+
+String howLong(int minutes) {
+  final h = minutes ~/ 60, m = minutes % 60;
+  if (h == 0) return count(m, 'دقيقة', 'دقيقتين', 'دقايق');
+  final hours = count(h, 'ساعة', 'ساعتين', 'ساعات');
+  return m == 0 ? hours : m == 30 ? '$hours ونص' : '$hours و${count(m, 'دقيقة', 'دقيقتين', 'دقايق')}';
+}
 
 String every(int days) => switch (days) {
       0 => 'مرة واحدة',
@@ -146,12 +163,6 @@ class _AskState extends State<_Ask> {
       ]);
 }
 
-/// الكيبورد العربي بيكتب ٣ بدل 3
-String toLatin(String s) {
-  const ar = '٠١٢٣٤٥٦٧٨٩';
-  return s.split('').map((c) => ar.contains(c) ? '${ar.indexOf(c)}' : (c == '٫' ? '.' : c)).join();
-}
-
 const _faces = [Color(0xFF17594A), Color(0xFFD1462F), Color(0xFF7B5EA7), Color(0xFF2F78B7), Color(0xFFB8577F), Color(0xFFB07A1E), Color(0xFF4F7F3A)];
 
 /// دايرة بأول حرف من الاسم، ولون ثابت لكل واحد
@@ -200,6 +211,63 @@ class Pick<T> extends StatelessWidget {
         for (final o in options.entries)
           ChoiceChip(label: Text(o.value), selected: o.key == value, onSelected: (_) => onPick(o.key)),
       ]);
+}
+
+/// الصفحة عند السيرفر، عشان تتعدل من غير تحديث التطبيق
+Future<void> openPrivacy(BuildContext context, Store s) async {
+  final ok = await launchUrl(Uri.parse('${s.base}/privacy'), mode: LaunchMode.externalApplication).catchError((_) => false);
+  if (!ok && context.mounted) toast(context, 'الصفحة مافتحتش. جرب تاني');
+}
+
+Future<void> dial(BuildContext context, String number) async {
+  final path = phoneOf(number) ?? toLatin(number).replaceAll(RegExp('[^0-9+*#]'), '');
+  final ok = await launchUrl(Uri(scheme: 'tel', path: path)).catchError((_) => false);
+  if (!ok && context.mounted) toast(context, 'الجهاز ده مابيتصلش');
+}
+
+/// لو الكلام فيه رقم تليفون، بيطلع تحته زرار يتصل بيه
+class Calls extends StatelessWidget {
+  const Calls(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final all = phonesIn(text);
+    if (all.isEmpty) return const SizedBox();
+    return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Wrap(spacing: 8, children: [
+          for (final n in all)
+            ActionChip(
+                avatar: const Icon(Icons.call, size: 18, color: teal), label: Text(tidy(n)), tooltip: 'اتصل بالرقم', onPressed: () => dial(context, n)),
+        ]));
+  }
+}
+
+/// حتة من الشاشة بتعيد رسم نفسها مع الوقت، زي عداد الدقايق
+class Ticking extends StatefulWidget {
+  const Ticking(this.build, {super.key});
+  final WidgetBuilder build;
+  @override
+  State<Ticking> createState() => _TickingState();
+}
+
+class _TickingState extends State<Ticking> {
+  late final Timer timer = Timer.periodic(const Duration(seconds: 10), (_) => setState(() {}));
+
+  @override
+  void initState() {
+    super.initState();
+    timer;
+  }
+
+  @override
+  void dispose() {
+    timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.build(context);
 }
 
 /// زرار المسح بيسأل الأول دايمًا
@@ -261,13 +329,13 @@ class PageList extends StatelessWidget {
 }
 
 const _emoji = {
-  'طماطم': '🍅', 'خيار': '🥒', 'بطاطس': '🥔', 'بصل': '🧅', 'توم': '🧄', 'ثوم': '🧄', 'جزر': '🥕', 'فلفل': '🫑',
+  'طماطم': '🍅', 'خيار': '🥒', 'بطاطس': '🥔', 'بصل': '🧅', 'توم': '🧄', 'ثوم': '🧄', 'جزر': '🥕', 'فلفل': '🌶️',
   'بتنجان': '🍆', 'باذنجان': '🍆', 'خس': '🥬', 'ليمون': '🍋', 'لبن': '🥛', 'زبادي': '🥣', 'جبن': '🧀', 'بيض': '🥚',
   'زبد': '🧈', 'عصير': '🧃', 'تفاح': '🍎', 'موز': '🍌', 'برتقال': '🍊', 'عنب': '🍇', 'فراول': '🍓', 'مانجو': '🥭',
   'بطيخ': '🍉', 'فراخ': '🍗', 'فرخ': '🍗', 'بانيه': '🍗', 'لحم': '🥩', 'مفروم': '🥩', 'سمك': '🐟', 'جمبري': '🍤',
-  'برجر': '🍔', 'سجق': '🌭', 'بسل': '🫛', 'ملوخي': '🌿', 'ايس': '🍨', 'رز': '🍚', 'مكرون': '🍝', 'فول': '🫘',
-  'عدس': '🫘', 'لوبيا': '🫘', 'فاصوليا': '🫘', 'دقيق': '🌾', 'سكر': '🍬', 'ملح': '🧂', 'شاي': '🍵', 'قهو': '☕',
-  'زيت': '🫒', 'عسل': '🍯', 'مربى': '🍯', 'تون': '🥫', 'صلص': '🥫', 'عيش': '🫓', 'بسكويت': '🍪', 'نعناع': '🌿',
+  'برجر': '🍔', 'سجق': '🌭', 'بسل': '🌱', 'ملوخي': '🌿', 'ايس': '🍨', 'رز': '🍚', 'مكرون': '🍝', 'فول': '🥣',
+  'عدس': '🥣', 'لوبيا': '🥣', 'فاصوليا': '🥣', 'دقيق': '🌾', 'سكر': '🍬', 'ملح': '🧂', 'شاي': '🍵', 'قهو': '☕',
+  'زيت': '🍶', 'عسل': '🍯', 'مربى': '🍯', 'تون': '🥫', 'صلص': '🥫', 'عيش': '🍞', 'بسكويت': '🍪', 'نعناع': '🌿',
 };
 
 String emojiFor(String name) {

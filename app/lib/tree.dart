@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import 'paper.dart';
 import 'store.dart';
 import 'ui.dart';
 
@@ -14,6 +15,7 @@ const deeds = <String, (String, Color, String)>{
   'memories': ('ضفنا ذكرى', Color(0xFFE07FA6), 'صورة أو كلمة'),
   'thanks': ('شكرنا بعض', Color(0xFFFFF6E0), 'كلمة شكر لحد من العيلة'),
   'challenge': ('عملنا تحدي الأسبوع', Color(0xFFF08A24), 'اتنين أو أكتر عملوه'),
+  'quiet': ('قعدنا من غير موبايلات', Color(0xFF63B7CE), 'اتنين أو أكتر كملوا القعدة للآخر'),
 };
 
 const stageNames = ['لسه بذرة', 'نبتة صغيرة', 'شجيرة', 'شجرة', 'شجرة كبيرة', 'شجرة مزهرة'];
@@ -170,6 +172,10 @@ class GardenPage extends StatelessWidget {
       Text(stageNames[now['stage']],
           textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
       const Text('شجرة واحدة للعيلة كلها، وكل سبت بتبدأوا واحدة جديدة', textAlign: TextAlign.center, style: faded),
+      if (paperWeek(s) != null)
+        Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: OutlinedButton.icon(onPressed: () => openPaper(context, s), icon: const Icon(Icons.newspaper), label: const Text('جريدة الأسبوع اللي فات'))),
       const Section('كل ثمرة حاجة عملتوها سوا'),
       Panel(
           child: Column(children: [

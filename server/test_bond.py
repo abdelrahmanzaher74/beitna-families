@@ -151,7 +151,7 @@ class PlansTest(BondBase):
     def test_plan(self):
         when = int(dt.datetime(2027, 1, 8, 18).timestamp())
         self.call("plan_add", {"title": "عشا عند تيتة", "place": "شبرا", "at": when}, self.b)
-        self.assertIn("mona عايز يلمّ العيلة 🎈", self.news(self.a))
+        self.assertIn("دعوة للمّة من mona 🎈", self.news(self.a))
         p = self.state(self.a)["plans"][0]
         self.assertEqual(p["votes"], {str(self.ids[1]): "yes"})
         for _ in range(2):
@@ -191,7 +191,7 @@ class PlansTest(BondBase):
         r = self.state(self.b)["relatives"][0]
         self.assertEqual((r["left"], r["phone"]), (3, "01001234567"))
         self.next_day(3, 10)
-        self.assertIn("تيتة وحشاه مكالمتكم 📞", self.news(self.c))
+        self.assertIn("بقالنا كتير ماكلمناش تيتة 📞", self.news(self.c))
         s = self.call("call_add", {"id": r["id"], "note": "صحتها أحسن"}, self.b)["state"]["relatives"][0]
         self.assertEqual((s["left"], s["calls"][0]["note"]), (3, "صحتها أحسن"))
         self.call("call_undo", {"id": r["id"]}, self.a)  # مش بتاعته
@@ -203,8 +203,8 @@ class PlansTest(BondBase):
         self.assertEqual(self.code("thanks_add", {"target": self.ids[0], "text": "x"}, self.a), 400)
         self.assertEqual(self.code("thanks_add", {"target": 999, "text": "x"}, self.a), 400)
         self.call("thanks_add", {"target": self.ids[1], "text": "على الغدا"}, self.a)
-        self.assertIn("omar بيشكرك 💛", self.news(self.b))
-        self.assertNotIn("omar بيشكرك 💛", self.news(self.c))
+        self.assertIn("كلمة شكر من omar 💛", self.news(self.b))
+        self.assertNotIn("كلمة شكر من omar 💛", self.news(self.c))
         tid = self.state(self.c)["thanks"][0]["id"]
         self.call("thanks_delete", {"id": tid}, self.b)
         self.assertEqual(len(self.state(self.c)["thanks"]), 1)
@@ -252,7 +252,7 @@ class SeasonTest(BondBase):
         used = self.state(self.a)["question"]["text"]
         self.call("season_toggle", {"code": "ramadan"}, self.a)
         s = self.state(self.a)
-        self.assertEqual((s["ramadan"], s["gather"]["meal"], s["question"]["text"]), (2, "الفطار", used))  # سؤال النهاردة مايتغيرش
+        self.assertEqual((s["ramadan"], s["gather"]["meal"], s["gather"]["usual"], s["question"]["text"]), (2, "الفطار", "الغدا", used))  # سؤال النهاردة مايتغيرش
         self.next_day()
         self.assertEqual(self.state(self.a)["question"]["text"], ideas.RAMADAN[2])
         self.at(2027, 3, 10)
@@ -273,12 +273,13 @@ class MoodTest(BondBase):
     def test_needs_someone_notifies_once(self):
         for mood in (1, 4, 1, 2, 0):
             self.call("mood_set", {"mood": mood}, self.c)
-        self.assertEqual(self.news(self.a).count("kid محتاج حد جنبه 💛"), 1)
-        self.assertNotIn("kid محتاج حد جنبه 💛", self.news(self.c))
+        self.assertEqual(self.news(self.a).count("kid: نفسي حد جنبي 💛"), 1)
+        self.assertEqual([n["title"] for n in self.call("notifications?after=0", None, self.a)["items"] if n["urgent"]], ["kid: نفسي حد جنبي 💛"])
+        self.assertNotIn("kid: نفسي حد جنبي 💛", self.news(self.c))
         self.assertEqual(self.state(self.a)["moods"], {})
         self.next_day()
         self.call("mood_set", {"mood": 1}, self.c)
-        self.assertEqual(self.news(self.a).count("kid محتاج حد جنبه 💛"), 2)
+        self.assertEqual(self.news(self.a).count("kid: نفسي حد جنبي 💛"), 2)
 
 
 class QuietTest(BondBase):
@@ -317,7 +318,7 @@ class QuietTest(BondBase):
 class CapsuleTest(BondBase):
     def test_sealed_until_its_day(self):
         self.call("capsule_add", {"text": "سر المستقبل", "open_on": "2027-01-10"}, self.b)
-        self.assertIn("mona كتب رسالة للمستقبل 💌", self.news(self.a))
+        self.assertIn("رسالة للمستقبل من mona 💌", self.news(self.a))
         for t in (self.a, self.b, self.c):  # حتى صاحبتها
             s = self.state(t)
             self.assertNotIn("سر المستقبل", json.dumps(s, ensure_ascii=False))
@@ -411,6 +412,17 @@ class MorningTest(BondBase):
         after = [self.news(t).count(q) for t in (self.a, self.b, self.c)]
         self.assertEqual([y - x for x, y in zip(before, after)], [1, 1, 0])  # التالت قافل تنبيه السؤال
 
+    def test_paper_after_a_good_week(self):
+        paper = "جريدة الأسبوع نزلت 🗞️"
+        self.at(2027, 1, 9, 10)  # السبت، والأسبوع اللي فات مفيهوش حاجة
+        self.assertNotIn(paper, self.news(self.a))
+        for t in (self.a, self.b):
+            self.call("answer", {"text": "x"}, t)
+        self.at(2027, 1, 15, 10)
+        self.assertNotIn(paper, self.news(self.a))
+        self.at(2027, 1, 16, 10)
+        self.assertEqual(self.news(self.c).count(paper), 1)
+
     def test_state_tag_saves_data(self):
         s = self.state(self.a)
         self.assertEqual(self.call(f"state?have={s['tag']}", None, self.a), {"same": True})
@@ -455,7 +467,7 @@ class MorningTest(BondBase):
         last = self.call("notifications?after=0", None, self.a)["last"]
         self.call("thanks_add", {"target": self.ids[0], "text": "x"}, self.b)
         full = self.call(f"state?have={s['tag']}&after={last}", None, self.a)
-        self.assertEqual(([n["title"] for n in full["news"]], len(full["thanks"])), (["mona بيشكرك 💛"], 1))
+        self.assertEqual(([n["title"] for n in full["news"]], len(full["thanks"])), (["كلمة شكر من mona 💛"], 1))
         again = self.call(f"state?have={full['tag']}&after={last}", None, self.a)  # مفيش جديد في البيانات بس التنبيه يوصل
         self.assertEqual((again["same"], len(again["news"])), (True, 1))
         self.assertEqual(self.call(f"state?have={full['tag']}&after={full['news'][-1]['id']}", None, self.a), {"same": True, "news": []})

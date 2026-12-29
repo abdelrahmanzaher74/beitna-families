@@ -3,13 +3,14 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import 'moments.dart';
 import 'photo.dart';
 import 'store.dart';
 import 'ui.dart';
 
-String occasionIcon(Json o) => {'birthday': '🎂', 'anniversary': '💍'}[o['kind']] ?? '🎉';
+String occasionIcon(Json o) => o['icon'] ?? {'birthday': '🎂', 'anniversary': '💍'}[o['kind']] ?? '🎉';
+String dateOf(Json o) => '${o['day']}/${o['month']}${o['about'] == true ? ' تقريبًا' : ''}';
 String occasionTitle(Json o) => switch (o['kind']) {
       'birthday' => 'عيد ميلاد ${o['name']}',
       'anniversary' => 'عيد جواز ${o['name']}',
@@ -43,7 +44,7 @@ class _CallNoteState extends State<_CallNote> {
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         TextField(controller: t, decoration: const InputDecoration(labelText: 'طمّن العيلة (اختياري)', helperText: 'مثلًا: صحته أحسن وبيسلم عليكم')),
         const SizedBox(height: 16),
-        FilledButton(onPressed: () => Navigator.pop(context, t.text.trim()), child: const Text('أيوه كلمته')),
+        FilledButton(onPressed: () => Navigator.pop(context, t.text.trim()), child: const Text('أيوه اتكلمنا')),
       ]);
 }
 
@@ -94,8 +95,8 @@ class _Plans extends StatelessWidget {
           ]),
         ]),
       ),
-      FilledButton.icon(
-          onPressed: () => sheet(context, 'لمّة جديدة', (_) => _PlanForm(s)), icon: const Icon(Icons.add), label: const Text('لمّ العيلة')),
+      QuietCard(s),
+      FilledButton.icon(onPressed: () => newPlan(context, s), icon: const Icon(Icons.add), label: const Text('لمّ العيلة')),
       if (plans.isEmpty) const Empty('مفيش لمّات جاية. زيارة، خروجة، أو حتى فيلم في البيت: حدد ميعاد وشوف مين جاي'),
       if (plans.isNotEmpty) const SizedBox(height: 12),
       for (final p in plans) _plan(context, p),
@@ -117,12 +118,12 @@ class _Plans extends StatelessWidget {
                 onPressed: () => askAndRun(context, s, 'نلغي «${p['title']}»؟', 'الغيها', 'plan_delete', {'id': p['id']})),
         ]),
         Text([when(at(p['at'])), if ('${p['place']}'.isNotEmpty) '📍 ${p['place']}'].join('، '), style: const TextStyle(color: teal, fontWeight: FontWeight.w600)),
-        if ('${p['note']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(p['note'], style: faded)),
+        if ('${p['note']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(tidy(p['note']), style: faded)),
         const SizedBox(height: 8),
         if (over)
           FilledButton.tonal(onPressed: () => addMemory(context, s, hint: p['title']), child: const Text('كانت حلوة؟ ضيف ذكرى'))
         else
-          Pick(const {'yes': 'جاي', 'maybe': 'يمكن', 'no': 'مش هقدر'}, votes['${s.myId}'], (v) => run(context, s, 'plan_vote', {'id': p['id'], 'vote': v})),
+          Pick(const {'yes': 'هاجي', 'maybe': 'يمكن', 'no': 'مش هقدر'}, votes['${s.myId}'], (v) => run(context, s, 'plan_vote', {'id': p['id'], 'vote': v})),
         for (final v in const {'yes': 'جايين', 'maybe': 'يمكن'}.entries)
           if (who(v.key).isNotEmpty)
             Padding(
@@ -135,6 +136,8 @@ class _Plans extends StatelessWidget {
     );
   }
 }
+
+Future<void> newPlan(BuildContext context, Store s) => sheet(context, 'لمّة جديدة', (_) => _PlanForm(s));
 
 class _PlanForm extends StatefulWidget {
   const _PlanForm(this.s);
@@ -255,6 +258,8 @@ class _MemoriesState extends State<_Memories> with AutomaticKeepAliveClientMixin
     return PageList(store: s, children: [
       const SizedBox(height: 8),
       FilledButton.icon(onPressed: () => addMemory(context, s), icon: const Icon(Icons.add_a_photo_outlined), label: const Text('ضيف ذكرى')),
+      const SizedBox(height: 10),
+      _capsules(context),
       if (before.isNotEmpty) const Section('زي النهاردة من زمان'),
       for (final m in before) _card(context, m),
       if (before.isNotEmpty) const Section('كل الذكريات') else const SizedBox(height: 12),
@@ -262,6 +267,23 @@ class _MemoriesState extends State<_Memories> with AutomaticKeepAliveClientMixin
       for (final m in all) _card(context, m),
       if (fresh.length == 40 && !end) TextButton(onPressed: busy ? null : () => more(all.last), child: Text(busy ? 'ثواني...' : 'شوف الأقدم')),
     ]);
+  }
+
+  Widget _capsules(BuildContext context) {
+    final all = widget.s.list('capsules'), next = all.where((c) => c['left'] > 0).firstOrNull;
+    return Panel(
+        color: const Color(0xFFEDE7F6),
+        onTap: () => open(context, widget.s, 'رسايل للمستقبل', (_) => CapsulesPage(widget.s)),
+        child: Row(children: [
+          const Text('💌', style: TextStyle(fontSize: 28)),
+          const SizedBox(width: 12),
+          Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('رسايل للمستقبل', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            Text(next == null ? 'اكتب لعيلتك رسالة تتفتح بعد سنة' : 'أقرب رسالة هتتفتح ${inDays(next['left'])}', style: faded),
+          ])),
+          const Icon(Icons.chevron_right, color: Colors.black38),
+        ]));
   }
 
   Widget _card(BuildContext context, Json m) {
@@ -289,7 +311,7 @@ class _MemoriesState extends State<_Memories> with AutomaticKeepAliveClientMixin
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if ('${m['text']}'.isNotEmpty) Text(m['text'], style: const TextStyle(fontSize: 16, height: 1.5)),
+              if ('${m['text']}'.isNotEmpty) Text(tidy(m['text']), style: const TextStyle(fontSize: 16, height: 1.5)),
               Row(children: [
                 Face(s, m['by'], size: 26),
                 const SizedBox(width: 8),
@@ -433,25 +455,22 @@ class _Relatives extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text(r['name'], style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
-          Text(left > 0 ? 'المكالمة الجاية ${inDays(left)}' : 'مستني مكالمة',
+          Text(left > 0 ? 'المكالمة الجاية ${inDays(left)}' : 'جه وقت المكالمة',
               style: TextStyle(color: left > 0 ? Colors.black54 : tomato, fontWeight: left > 0 ? null : FontWeight.w700, fontSize: 13)),
         ]),
         if (calls.isEmpty) const Text('لسه محدش سجّل مكالمة', style: faded),
         for (final c in calls.take(2))
           Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text('${s.nameOf(c['user'])}، ${when(at(c['at']))}${'${c['note']}'.isEmpty ? '' : ': ${c['note']}'}', style: faded)),
+              child: Text('${s.nameOf(c['user'])}، ${when(at(c['at']))}${'${c['note']}'.isEmpty ? '' : ': ${tidy(c['note'])}'}', style: faded)),
         const SizedBox(height: 8),
         Wrap(spacing: 8, children: [
           if ('${r['phone']}'.isNotEmpty)
             FilledButton.icon(
-                onPressed: () async {
-                  final ok = await launchUrl(Uri(scheme: 'tel', path: r['phone'])).catchError((_) => false);
-                  if (!ok && context.mounted) toast(context, 'الجهاز ده مابيتصلش');
-                },
+                onPressed: () => dial(context, r['phone']),
                 icon: const Icon(Icons.call),
                 label: const Text('اتصل')),
-          FilledButton.tonal(onPressed: () => logCall(context, s, r), child: const Text('كلمته')),
+          FilledButton.tonal(onPressed: () => logCall(context, s, r), child: const Text('اتكلمنا')),
           if (calls.isNotEmpty && calls.first['user'] == s.myId && daysBetween(at(calls.first['at']), DateTime.now()) == 0)
             TextButton(onPressed: () => run(context, s, 'call_undo', {'id': r['id']}), child: const Text('تراجع')),
         ]),
@@ -506,9 +525,9 @@ class _RelativeFormState extends State<_RelativeForm> {
         TextButton(
             onPressed: () async {
               final nav = Navigator.of(context);
-              if (await askAndRun(context, s, 'نشيل ${r['name']} من القايمة؟', 'شيله', 'relative_delete', {'id': r['id']})) nav.pop();
+              if (await askAndRun(context, s, 'نشيل ${r['name']} من القايمة؟', 'شيل', 'relative_delete', {'id': r['id']})) nav.pop();
             },
-            child: const Text('شيله من القايمة', style: TextStyle(color: tomato))),
+            child: const Text('شيل من القايمة', style: TextStyle(color: tomato))),
     ]);
   }
 }
@@ -525,11 +544,13 @@ class _Occasions extends StatelessWidget {
       const SizedBox(height: 8),
       FilledButton.icon(
           onPressed: () => sheet(context, 'مناسبة جديدة', (_) => _OccasionForm(s, null)), icon: const Icon(Icons.add), label: const Text('ضيف مناسبة')),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(onPressed: () => pickSeasons(context, s), icon: const Icon(Icons.nightlight_outlined), label: const Text('رمضان والأعياد')),
       if (all.isEmpty) const Empty('أعياد الميلاد والجواز وأي يوم مهم. هنفكّركم قبلها بـ3 أيام، من غير ما صاحبها يعرف'),
       const SizedBox(height: 12),
       for (final o in all)
         Panel(
-            onTap: () => sheet(context, 'تعديل المناسبة', (_) => _OccasionForm(s, o)),
+            onTap: () => o['code'] != null ? pickSeasons(context, s) : sheet(context, 'تعديل المناسبة', (_) => _OccasionForm(s, o)),
             color: o['left'] == 0 ? cream : Colors.white,
             child: Row(children: [
               Text(occasionIcon(o), style: const TextStyle(fontSize: 30)),
@@ -537,7 +558,7 @@ class _Occasions extends StatelessWidget {
               Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(occasionTitle(o), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                Text('${o['day']}/${o['month']}${o['age'] != null && o['age'] > 0 ? '، ${o['kind'] == 'birthday' ? 'هيكمّل' : 'بيعدّي'} ${o['age']} سنة' : ''}',
+                Text('${dateOf(o)}${o['age'] != null && o['age'] > 0 ? '، ${o['age']} سنة' : ''}',
                     style: faded),
               ])),
               Text(inDays(o['left']), style: TextStyle(fontWeight: FontWeight.w700, color: o['left'] <= 3 ? tomato : teal)),
@@ -653,7 +674,7 @@ class _Thanks extends StatelessWidget {
         Panel(
             color: cream,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('عايز تشكر مين النهاردة؟', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              const Text('مين يستاهل كلمة شكر النهاردة؟', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
               const SizedBox(height: 10),
               Wrap(spacing: 14, runSpacing: 10, children: [
                 for (final p in others)
@@ -673,7 +694,7 @@ class _Thanks extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(t['text'], style: const TextStyle(fontSize: 16, height: 1.4)),
+            Text(tidy(t['text']), style: const TextStyle(fontSize: 16, height: 1.4)),
             Text('${s.nameOf(t['sender'])} لـ${s.nameOf(t['target'])}، ${when(at(t['at']))}', style: faded.copyWith(fontSize: 13)),
           ])),
           if (t['sender'] == s.myId)

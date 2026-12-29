@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'custom.dart';
+import 'khatma.dart';
 import 'kitchen.dart';
 import 'lessons.dart';
 import 'money.dart';
@@ -44,6 +45,7 @@ void openSection(BuildContext context, Store s, Json x) {
       final late = s.list('students').where((st) => st['fee'] > 0 && daysBetween(DateTime.now(), DateTime.parse(st['due'])) <= 0).length;
       return (late == 0 ? '${s.list('students').length} اسم' : '$late لسه مدفعش', late > 0);
   }
+  if (x['template'] == 'khatma') return ('${partsDone(Json.from(s.map('khatma')[x['id']]))} من 30', false);
   final all = entriesOf(s, x['id']);
   switch (x['template']) {
     case 'stock':
@@ -185,7 +187,7 @@ class _RenameFormState extends State<_RenameForm> {
           TextButton(
               onPressed: () async {
                 final nav = Navigator.of(context);
-                if (await askAndRun(context, widget.s, 'نمسح «${widget.x['title']}» وكل اللي جواه عند العيلة كلها؟ مفيش رجوع. لو مش محتاجه دلوقتي اقفله بس.',
+                if (await askAndRun(context, widget.s, 'نمسح «${widget.x['title']}» وكل اللي جواه عند العيلة كلها؟ مفيش رجوع. لو مالوش لازمة دلوقتي اقفله بس.',
                     'امسح', 'section_delete', {'id': widget.x['id']})) {
                   nav.pop();
                 }

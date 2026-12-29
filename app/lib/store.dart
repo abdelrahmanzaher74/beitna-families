@@ -10,7 +10,7 @@ import 'notifs.dart';
 typedef Json = Map<String, dynamic>;
 
 /// آخر رد محفوظ على الموبايل. زوّد الرقم لو شكل الرد اتغير، عشان النسخة الجديدة ماتقراش القديم.
-const _cache = 'state-1';
+const _cache = 'state-2';
 
 /// عنوان السيرفر جوه التطبيق نفسه: flutter build apk --dart-define=SERVER=https://...
 /// لو فاضي (نسخة تجربة) التطبيق بيسأل عنه.
@@ -81,6 +81,13 @@ class Store extends ChangeNotifier {
   bool _busy = false;
   int _writes = 0;
 
+  /// خط أكبر على الموبايل ده بس
+  bool get big => prefs.getBool('big') ?? false;
+  Future<void> setBig(bool on) async {
+    await prefs.setBool('big', on);
+    notifyListeners();
+  }
+
   Json get me => state!['me'] as Json;
   int get myId => state?['me']['id'] ?? 0;
   bool get isOwner => me['role'] == 'owner';
@@ -144,7 +151,7 @@ class Store extends ChangeNotifier {
     state = null;
     recovery = null;
     offline = false;
-    for (final k in ['token', _cache, 'recovery', 'last_notification']) {
+    for (final k in ['token', _cache, 'recovery', 'last_notification', quietKey]) {
       await prefs.remove(k);
     }
     await cancelReminders();
@@ -192,13 +199,14 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Object _planned(Json? s) => jsonEncode([s?['cash']?['next_due'], s?['students'], s?['plans'], s?['sections']]);
+  Object _planned(Json? s) => jsonEncode([s?['cash']?['next_due'], s?['students'], s?['plans'], s?['sections'], s?['quiet']]);
 
   Future<void> _apply(Json s) async {
     final before = _planned(state);
     state = s;
     notifyListeners();
     await prefs.setString(_cache, jsonEncode(s));
+    await prefs.setInt(quietKey, quietUntil(s));
     if (!_scheduled || before != _planned(s)) {
       _scheduled = true;
       await scheduleReminders(s);

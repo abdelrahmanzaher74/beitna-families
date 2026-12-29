@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:beitna/custom.dart' show IconPicker, icons;
 import 'package:beitna/main.dart';
 import 'package:beitna/store.dart';
 import 'package:flutter/material.dart';
@@ -30,6 +31,11 @@ Future<void> prepare() async {
   if (r.exitCode != 0) fail('demo.py: ${r.stderr}');
   states = jsonDecode(out.readAsStringSync());
   dir.deleteSync(recursive: true);
+  // عيلة صغيرة في رمضان، ولسه مخلّصة قعدة من غير موبايلات
+  final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  final Json r2 = jsonDecode(jsonEncode(states['new']));
+  r2['gather']['meal'] = 'الفطار';
+  states['ramadan'] = r2..addAll({'ramadan': 5, 'quiet': {'id': 1, 'by': 1, 'minutes': 90, 'at': now - 5500, 'ends': now - 100, 'in': [1, 2]}});
   // خط عربي حقيقي، لأن خط الاختبار مربعات أعرض من الكلام
   await font('Roboto', 'C:/Windows/Fonts/segoeui.ttf');
 }
@@ -68,7 +74,7 @@ Future<Store> start(WidgetTester t, String? who, {double width = 360, double tex
   timeDilation = .02; // الحركات بتخلص في لقطة
   addTearDown(t.view.reset);
   addTearDown(t.platformDispatcher.clearAllTestValues);
-  SharedPreferences.setMockInitialValues({'base': 'http://127.0.0.1:1', if (who != null) ...{'token': 'x', 'state-1': jsonEncode(states[who])}});
+  SharedPreferences.setMockInitialValues({'base': 'http://127.0.0.1:1', if (who != null) ...{'token': 'x', 'state-2': jsonEncode(states[who])}});
   final s = Store(await SharedPreferences.getInstance());
   addTearDown(s.stop);
   await t.pumpWidget(BeitnaApp(s));
@@ -102,7 +108,11 @@ class Crawl {
   final String who;
   final Store s;
   final seen = <String>{};
+
+  /// كل شكل اتزحف عليه لكل صفحة، عشان «رجوع» لشكل قديم مايبدأش من الأول
+  final looks = <String>{};
   int taps = 0;
+  String? home;
 
   Future<void> settle(String name) async {
     await t.pumpAndSettle();
@@ -119,8 +129,18 @@ class Crawl {
     await settle(name);
   }
 
-  /// بترجع true لو الصفحة قفلت نفسها ولسه فيها زراير ما اتجربتش (زي «رجوع» في رسالة تأكيد)
-  Future<bool> page(String path, int depth, {bool tabContent = false}) async {
+  /// زرار نقلنا لتاب تاني (زي «ادعي أول واحد»): نرجع ونكمّل من مكاننا
+  Future<void> comeBack(String name) async {
+    final bar = find.byType(NavigationBar);
+    if (home == null || bar.evaluate().isEmpty || !ModalRoute.of(bar.evaluate().first)!.isCurrent) return;
+    if (t.widget<NavigationBar>(bar).selectedIndex == tabs.indexOf(home!)) return;
+    await t.tap(tabButton(home!));
+    await settle('$name (رجوع للتاب)');
+  }
+
+  /// بترجع true لو الصفحة قفلت نفسها ولسه فيها زراير ما اتجربتش (زي «رجوع» في رسالة تأكيد).
+  /// inner: نفس الصفحة بس محتواها اتغير كله، زي خطوة تانية في فورمة.
+  Future<bool> page(String path, int depth, {bool tabContent = false, bool inner = false}) async {
     var all = buttons();
     if (all.isEmpty) return false;
     if (!tabContent && all.any(inTabBar)) {
@@ -135,9 +155,13 @@ class Crawl {
     }
     final here = ModalRoute.of(all.first)!;
     var labels = all.map(label).toList();
+    String look() => '${identityHashCode(here)} ${labels.join('|')}';
+    looks.add(look());
     bool skip(Element e, String text) =>
         (text == 'خروج' && path.contains('خروج')) || // الخروج نفسه في server_test
         inTabBar(e) ||
+        // أول كام أيقونة يكفوا، الباقي زيهم
+        (e.findAncestorWidgetOfExactType<IconPicker>() != null && !icons.take(3).contains(text)) ||
         e.findAncestorWidgetOfExactType<NavigationBar>() != null ||
         seen.contains('$path > $text');
 
@@ -147,7 +171,7 @@ class Crawl {
       if (skip(e, text)) continue;
       seen.add(name);
       final left = [for (var k = 0; k < all.length; k++) if (!skip(all[k], labels[k])) labels[k]];
-      for (var again = true, round = 0; again && round < 8; round++) {
+      for (var again = true, round = 0; again && round < 12; round++) {
         again = false;
         await tap(e, name);
         if (!here.isActive || s.token == null) return left.isNotEmpty; // الزرار قفل الصفحة دي نفسها
@@ -168,11 +192,21 @@ class Crawl {
         if (same == null) break;
         e = same;
       }
+      await comeBack(name);
       // الصفحة اتغيرت بعد الضغطة: نبص عليها من الأول، واللي اتداس عليه مش هيتكرر
-      final before = labels.join('|');
+      final before = labels;
       all = buttons();
       labels = all.map(label).toList();
-      if (labels.join('|') != before) i = -1;
+      if (labels.join('|') == before.join('|')) continue;
+      final old = !looks.add(look());
+      if (old && inner) return false;
+      if (!old && depth > 0 && labels.toSet().intersection(before.toSet()).length * 2 < labels.length) {
+        await page(name, depth - 1, inner: true);
+        if (!here.isActive || s.token == null) return left.isNotEmpty;
+        all = buttons();
+        labels = all.map(label).toList();
+      }
+      i = -1;
     }
     return false;
   }
@@ -189,6 +223,7 @@ void crawl(String who, {double width = 360, double text = 1, List<String> only =
           for (final tab in only) {
             await t.tap(tabButton(tab));
             await c.settle(tab);
+            c.home = tab;
             await c.page(tab, 3);
           }
           debugPrint('$who ${only.first}: ${c.taps} ضغطة في ${clock.elapsed.inSeconds} ثانية');

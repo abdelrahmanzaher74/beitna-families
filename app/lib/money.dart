@@ -60,7 +60,7 @@ class CashCard extends StatelessWidget {
           if (last == null)
             const Text('سجّل أول مرة تيجي فيها فلوس البيت، وإحنا هنعدّ الأيام ونفكّرك')
           else ...[
-            Text('${s.nameOf(last['user'])} سجّل ${money(last['amount'])} ${when(at(last['at']))}، واتصرف منهم ${money(cash['cycle_spent'])}'),
+            Text('اتسجل ${money(last['amount'])} ${when(at(last['at']))} باسم ${s.nameOf(last['user'])}، واتصرف منهم ${money(cash['cycle_spent'])}'),
             const SizedBox(height: 4),
             if (next != null) Text(late ? 'ميعاد فلوس البيت جه' : 'المرة الجاية ${when(next)}', style: const TextStyle(fontWeight: FontWeight.w700)),
           ],

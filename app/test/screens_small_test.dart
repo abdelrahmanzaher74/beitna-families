@@ -7,8 +7,8 @@ import 'crawl.dart';
 
 void main() {
   setUpAll(prepare);
-  crawl('mona', width: 320, text: 1.3, only: ['النهاردة', 'لمّتنا'], must: ['ابعت للعيلة']);
-  crawl('laila', width: 320, must: ['شنطة السفر', 'لمّ العيلة']);
+  crawl('mona', width: 320, text: 1.3, only: ['النهاردة', 'لمّتنا'], must: ['ابعت للعيلة', 'أنا معاكم']);
+  crawl('laila', width: 320, must: ['شنطة السفر', 'لمّ العيلة', 'ختمة العيلة']);
 
   testWidgets('كل طرق الدخول، ومنها كود الاسترجاع', (t) => as(null, () async {
         for (final way in ['اعمل عيلة جديدة', 'معايا كود دعوة', 'عندي حساب']) {

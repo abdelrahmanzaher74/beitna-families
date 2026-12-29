@@ -122,8 +122,16 @@ class _Account extends StatelessWidget {
           title: const Text('نبّهني بسؤال كل يوم', style: TextStyle(fontSize: 15)),
           value: s.map('prefs')['daily'] == true,
           onChanged: (v) => run(context, s, 'prefs_set', {'daily': v})),
+      SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          secondary: const Icon(Icons.text_increase),
+          title: const Text('خط كبير', style: TextStyle(fontSize: 15)),
+          value: s.big,
+          onChanged: s.setBig),
       row(Icons.lock_outline, 'غيّر الباسورد', () => sheet(context, 'باسورد جديد', (_) => _PasswordForm(s))),
       if (s.isOwner) row(Icons.key_outlined, 'كود استرجاع جديد', () => newRecovery(context, s)),
+      row(Icons.shield_outlined, 'خصوصية بيانات العيلة', () => openPrivacy(context, s)),
       row(Icons.logout, 'خروج', () async {
         if (await confirm(context, 'تخرج من حسابك على الموبايل ده؟', 'خروج')) await s.logout();
       }),
@@ -281,9 +289,9 @@ class _InviteFormState extends State<_InviteForm> {
               levels = defaults(r);
               changed.clear();
             })),
-        Text(role == 'admin' ? 'بيدعي ناس ويعمل أقسام ويظبط الصلاحيات.' : 'بيستخدم اللي تفتحهوله بس.', style: faded),
+        Text(role == 'admin' ? 'المسؤول بيدعي ناس ويعمل أقسام ويظبط الصلاحيات.' : 'العضو بيستخدم الأقسام المفتوحة ليه بس.', style: faded),
       ],
-      const Section('يقدر على إيه؟'),
+      const Section('مسموح بإيه؟'),
       LevelsEditor(s, levels, (k, v) => setState(() {
             levels[k] = v;
             changed.add(k);
@@ -347,23 +355,23 @@ class _MemberPageState extends State<_MemberPage> {
               child: OutlinedButton(
                   onPressed: () => p['role'] == 'admin'
                       ? askAndRun(context, s, 'نرجّع ${p['name']} عضو عادي؟', 'أيوه', 'member_role', {'user': p['id'], 'role': 'member'})
-                      : askAndRun(context, s, '${p['name']} هيقدر يدعي ناس ويعمل أقسام ويظبط صلاحيات الأعضاء.', 'خليه مسؤول', 'member_role',
+                      : askAndRun(context, s, 'نضيف ${p['name']} للمسؤولين؟ المسؤول بيدعي ناس ويعمل أقسام ويظبط صلاحيات الأعضاء.', 'أيوه', 'member_role',
                           {'user': p['id'], 'role': 'admin'}),
-                  child: Text(p['role'] == 'admin' ? 'رجّعه عضو عادي' : 'خليه مسؤول معايا'))),
-        Padding(padding: const EdgeInsets.only(bottom: 8), child: OutlinedButton(onPressed: () => reset(p), child: const Text('نسي الباسورد؟ طلّع له كود'))),
+                  child: Text(p['role'] == 'admin' ? 'رجوع لعضو عادي' : 'ترقية لمسؤول'))),
+        Padding(padding: const EdgeInsets.only(bottom: 8), child: OutlinedButton(onPressed: () => reset(p), child: const Text('الباسورد اتنسى؟ طلّع كود جديد'))),
         if (s.isOwner)
           Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: OutlinedButton(
                   onPressed: () => askAndRun(context, s, 'العيلة كلها هتبقى تحت إدارة ${p['name']}، وأنت هتبقى مسؤول عادي. مش هتقدر ترجّعها بنفسك.',
                       'انقل الملكية', 'transfer', {'user': p['id']}),
-                  child: const Text('انقل له ملكية العيلة'))),
+                  child: const Text('نقل ملكية العيلة'))),
         TextButton(
             onPressed: () async {
               final nav = Navigator.of(context);
-              if (await askAndRun(context, s, 'نشيل ${p['name']} من العيلة؟ حسابه ومصاريفه الشخصية هيتمسحوا.', 'شيله', 'member_remove', {'user': p['id']})) nav.pop();
+              if (await askAndRun(context, s, 'نشيل ${p['name']} من العيلة؟ الحساب والمصاريف الشخصية هيتمسحوا.', 'أيوه', 'member_remove', {'user': p['id']})) nav.pop();
             },
-            child: const Text('شيله من العيلة', style: TextStyle(color: tomato))),
+            child: const Text('إخراج من العيلة', style: TextStyle(color: tomato))),
       ],
     ]);
   }

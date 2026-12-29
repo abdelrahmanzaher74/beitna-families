@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'khatma.dart';
 import 'store.dart';
 import 'ui.dart';
 
@@ -11,9 +12,21 @@ const templates = <String, (String, String, String, String)>{
   'stock': ('مخزون', 'أدوية أو منظفات، ونفكّركم لما تقرب تخلص', '📦', 'صنف'),
   'list': ('قايمة', 'حاجات بتعلّم عليها: شنطة السفر، نواقص المدرسة', '✅', 'حاجة'),
   'notes': ('ملاحظات', 'أرقام مهمة، مقاسات، وصفات', '📝', 'ملاحظة'),
+  'khatma': ('ختمة العيلة', 'الـ30 جزء بيتقسموا عليكم، وبعدها ختمة جديدة', '🕌', 'جزء'),
 };
 
-const icons = ['📌', '🧹', '💳', '📅', '📦', '✅', '📝', '💊', '🚗', '🎒', '🧳', '🐈', '🪴', '🏋️', '📚', '🎮', '⚽', '🧺', '🔧', '💡', '👶', '🕌', '🎁', '💰'];
+/// أفكار جاهزة: دوسة بتحط الاسم والأيقونة
+const ideas = <String, List<(String, String)>>{
+  'chores': [('🧹', 'مهام البيت'), ('🐈', 'رعاية القطة'), ('🌱', 'الزرع')],
+  'payments': [('💳', 'أقساط وفواتير'), ('💰', 'الجمعية'), ('📺', 'اشتراكات')],
+  'dates': [('💊', 'مواعيد الدكاترة'), ('🚗', 'صيانة العربية'), ('📚', 'الامتحانات')],
+  'stock': [('💊', 'صيدلية البيت'), ('🧺', 'المنظفات'), ('👶', 'حاجات البيبي')],
+  'list': [('⭐', 'أحلام العيلة'), ('🎬', 'أفلام نشوفها سوا'), ('🧳', 'شنطة السفر'), ('🎒', 'طلبات المدرسة')],
+  'notes': [('📝', 'أرقام مهمة'), ('🍲', 'وصفات ماما'), ('👕', 'مقاسات اللبس')],
+  'khatma': [('🕌', 'ختمة العيلة'), ('🌙', 'ختمة رمضان')],
+};
+
+const icons = ['📌', '🧹', '💳', '📅', '📦', '✅', '📝', '💊', '🚗', '🎒', '🧳', '🐈', '🌱', '🏋️', '📚', '🎮', '⚽', '🧺', '🔧', '💡', '👶', '🕌', '🎁', '💰'];
 
 List<Json> entriesOf(Store s, String id) => List<Json>.from(s.map('entries')[id] ?? const []);
 
@@ -96,10 +109,20 @@ class _SectionFormState extends State<SectionForm> {
           autofocus: true,
           maxLength: 30,
           decoration: InputDecoration(labelText: 'اسم القسم', counterText: '', helperText: templates[tpl]!.$2, helperMaxLines: 2)),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 4, children: [
+        for (final (i, name) in ideas[tpl]!)
+          ActionChip(
+              label: Text('$i $name'),
+              onPressed: () => setState(() {
+                    title.text = name;
+                    icon = i;
+                  })),
+      ]),
       const SizedBox(height: 12),
       IconPicker(icon, (v) => setState(() => icon = v)),
       const Section('مين يستخدمه؟'),
-      Pick(const {2: 'الكل يعدّل', 1: 'الكل يشوف بس', 0: 'أنا وصاحب العيلة'}, level, (v) => setState(() => level = v)),
+      Pick({2: tpl == 'khatma' ? 'الكل يشارك' : 'الكل يعدّل', 1: 'الكل يشوف بس', 0: 'أنا وصاحب العيلة'}, level, (v) => setState(() => level = v)),
       const Text('تقدر تغيّر صلاحية أي حد لوحده من صفحة العيلة.', style: faded),
       const SizedBox(height: 16),
       FilledButton(
@@ -124,6 +147,7 @@ class CustomPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final x = s.section(id)!;
     final String tpl = x['template'], one = templates[tpl]!.$4;
+    if (tpl == 'khatma') return KhatmaPage(s, x);
     final edit = x['level'] == 2;
     final all = entriesOf(s, id);
     final open = all.where((e) => e['done'] == 0).toList(), done = all.where((e) => e['done'] == 1).toList();
@@ -176,8 +200,8 @@ class CustomPage extends StatelessWidget {
         child: ListTile(
           contentPadding: EdgeInsets.zero,
           leading: Checkbox(value: done, onChanged: edit || mine ? (_) => run(context, s, 'entry_done', {'id': e['id']}) : null),
-          title: Text(e['title'], style: done ? const TextStyle(decoration: TextDecoration.lineThrough, color: Colors.black45) : null),
-          subtitle: '${e['note']}'.isEmpty ? null : Text(e['note']),
+          title: Text(tidy(e['title']), style: done ? const TextStyle(decoration: TextDecoration.lineThrough, color: Colors.black45) : null),
+          subtitle: '${e['note']}'.isEmpty ? null : Text(tidy(e['note'])),
           trailing: e['person'] == null ? null : Face(s, e['person'], size: 28),
           onTap: edit ? change : null,
         ),
@@ -188,7 +212,7 @@ class CustomPage extends StatelessWidget {
       color: done ? mist : Colors.white,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: Text(e['title'], style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+          Expanded(child: Text(tidy(e['title']), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
           if (e['amount'] > 0) Text(money(e['amount']), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: teal)),
           if (e['points'] > 0) Text('${e['points']} نقطة', style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFFB07A1E))),
         ]),
@@ -199,7 +223,8 @@ class CustomPage extends StatelessWidget {
                   : '${inDays(left)}${left.abs() > 2 ? ' (${DateTime.parse(e['due']).day}/${DateTime.parse(e['due']).month})' : ''}'
                       '${e['every_days'] > 0 ? '، ${every(e['every_days'])}' : ''}',
               style: TextStyle(color: late ? tomato : Colors.black54, fontWeight: late ? FontWeight.w700 : null)),
-        if ('${e['note']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(e['note'], style: const TextStyle(height: 1.5))),
+        if ('${e['note']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(tidy(e['note']), style: const TextStyle(height: 1.5))),
+        Calls('${e['title']}\n${e['note']}'),
         if (e['person'] != null)
           Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -324,7 +349,7 @@ class _EntryFormState extends State<EntryForm> {
           Expanded(child: TextField(controller: unit, decoration: const InputDecoration(labelText: 'الوحدة (اختياري)'))),
         ]),
         gap,
-        numberField(low, 'نبّهنا لما يوصل لكام؟', help: 'سيبها فاضية لو مش محتاج تنبيه'),
+        numberField(low, 'نبّهنا لما يوصل لكام؟', help: 'سيبها فاضية من غير تنبيه'),
         gap,
       ],
       if (repeats) ...[

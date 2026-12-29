@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -70,6 +72,13 @@ class _BeitnaAppState extends State<BeitnaApp> {
         filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(64, 48))),
         outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 48))),
       ),
+      // «خط كبير» من صفحة العيلة، فوق حجم الخط بتاع الموبايل نفسه. 1.6 أكبر حجم الشاشات متجربة عليه
+      builder: (context, child) => ListenableBuilder(
+          listenable: s,
+          builder: (context, _) {
+            final mq = MediaQuery.of(context), phone = mq.textScaler.scale(10) / 10;
+            return MediaQuery(data: mq.copyWith(textScaler: TextScaler.linear(min(1.6, phone * (s.big ? 1.25 : 1)))), child: child!);
+          }),
       home: ListenableBuilder(
           listenable: s,
           builder: (_, _) => s.token == null
@@ -112,7 +121,7 @@ class _ShellState extends State<Shell> {
     final s = widget.s;
     final open = s.list('shopping').where((i) => i['done'] == 0).length;
     final tabs = <(String, String, IconData, IconData, Widget)>[
-      ('النهاردة', 'أهلًا يا ${s.me['name']}', Icons.wb_sunny_outlined, Icons.wb_sunny, TodayPage(s, (i) => setState(() => tab = i))),
+      ('النهاردة', s.state!['ramadan'] > 0 ? 'رمضان كريم يا ${s.me['name']} 🌙' : 'أهلًا يا ${s.me['name']}', Icons.wb_sunny_outlined, Icons.wb_sunny, TodayPage(s, (i) => setState(() => tab = i))),
       ('لمّتنا', 'لمّتنا', Icons.diversity_1_outlined, Icons.diversity_1, TogetherPage(s)),
       ('البيت', 'أقسام البيت', Icons.grid_view_outlined, Icons.grid_view, HousePage(s)),
       ('العيلة', s.map('family')['name'] ?? 'العيلة', Icons.people_outline, Icons.people, FamilyPage(s)),

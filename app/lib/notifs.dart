@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:workmanager/workmanager.dart';
 
+import 'phones.dart';
 import 'store.dart';
 
 final _plugin = FlutterLocalNotificationsPlugin();
@@ -66,6 +67,15 @@ Future<Json?> _pull(SharedPreferences prefs, int after) async {
   return apiCall(base, 'notifications?after=$after', token: token);
 }
 
+/// قاعد مع العيلة من غير موبايلات: الجديد بيستنى لحد ما القعدة تخلص، ومفيش حاجة بتضيع
+const quietKey = 'quiet_until';
+int quietUntil(Json s) {
+  final q = s['quiet'] as Json?;
+  return q != null && (q['in'] as List).contains(s['me']?['id']) ? q['ends'] as int : 0;
+}
+
+bool _quiet(SharedPreferences prefs) => (prefs.getInt(quietKey) ?? 0) * 1000 > DateTime.now().millisecondsSinceEpoch;
+
 /// شغل الخلفية: يجيب الجديد ويعرضه
 Future<void> fetchNotifications(SharedPreferences prefs) async {
   final r = await _pull(prefs, prefs.getInt('last_notification') ?? 0);
@@ -73,11 +83,12 @@ Future<void> fetchNotifications(SharedPreferences prefs) async {
 }
 
 Future<void> showNews(SharedPreferences prefs, List<Json> news) async {
-  if (news.isEmpty) return;
+  // «نفسي حد جنبي» بس هي اللي بتعدّي من القعدة
+  if (news.isEmpty || (_quiet(prefs) && !news.any((n) => n['urgent'] == 1))) return;
   await prefs.setInt('last_notification', news.last['id'] as int);
   if (!_ready) return;
   for (final n in news) {
-    await _plugin.show(id: n['id'], title: n['title'], body: n['body'], notificationDetails: _family);
+    await _plugin.show(id: n['id'], title: n['title'], body: tidy(n['body']), notificationDetails: _family);
   }
 }
 
@@ -113,6 +124,9 @@ List<Reminder> buildReminders(Json s, DateTime now) {
   if (due != null && mine.contains('money')) {
     out.add(Reminder(DateTime.fromMillisecondsSinceEpoch(due * 1000), 'ميعاد فلوس البيت 💵',
         'عدى ${s['cash']['cycle_days']} يوم من آخر مرة. سجّلها أول ما تاخدها'));
+  }
+  if (quietUntil(s) > 0) {
+    out.add(Reminder(DateTime.fromMillisecondsSinceEpoch(quietUntil(s) * 1000), 'وقت القعدة خلص 👏', 'كانت عاملة إيه؟ اكتبوا ذكرى منها'));
   }
   final me = '${s['me']?['id']}';
   for (final p in List<Json>.from(s['plans'] ?? const [])) {

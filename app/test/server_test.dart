@@ -68,7 +68,7 @@ void main() {
     // عمر شالها: موبايلها بيخرج لوحده وبيمسح النسخة المحفوظة
     await a.act('member_remove', {'user': b.myId});
     await b.refresh();
-    expect((b.token, b.state, b.prefs.getString('state-1')), (null, null, null));
+    expect((b.token, b.state, b.prefs.getString('state-2')), (null, null, null));
 
     // باسورد جديد: الجلسة بتتجدد من غير خروج
     await a.act('password_change', {'confirm': pw, 'password': '$pw-2'});

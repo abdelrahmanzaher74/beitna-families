@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS prefs(user INTEGER PRIMARY KEY, daily INTEGER);
 """
 
 GATHER = {"yes", "late", "no"}
-VOTES = {"yes": "جاي", "maybe": "يمكن", "no": "مش هقدر"}
+# الجمل كلها بتنفع للراجل والست: «شكر من منى» مش «منى بيشكرك»
+VOTES = {"yes": "هاجي", "maybe": "يمكن", "no": "مش هقدر"}
 OCCASIONS = {"birthday": "عيد ميلاد", "anniversary": "عيد جواز", "other": "مناسبة"}
 
 # كل حاجة بتزوّد الشجرة كام، وأقصى عدد يتحسب في الأسبوع
@@ -166,7 +167,7 @@ class Bond:
         pid = self.x("INSERT INTO plans(by,title,place,note,at) VALUES(?,?,?,?,?)", u["id"], title,
                      text(d, "place", 80, False), text(d, "note", 300, False), when).lastrowid
         self.x("INSERT INTO votes VALUES(?,?,'yes')", pid, u["id"])
-        self.notify(members, u["id"], None, f"{u['name']} عايز يلمّ العيلة 🎈", title)
+        self.notify(members, u["id"], None, f"دعوة للمّة من {u['name']} 🎈", title)
 
     def plan(self, d):
         p = self.q("SELECT * FROM plans WHERE id=?", integer(d, "id"))
@@ -253,7 +254,7 @@ class Bond:
             raise ApiError("الاسم ده مش موجود", 404)
         note = text(d, "note", 200, False)
         self.x("INSERT INTO calls(relative,user,note,at) VALUES(?,?,?,?)", r[0]["id"], u["id"], note, ts())
-        self.notify(members, u["id"], None, f"{u['name']} كلم {r[0]['name']} 📞", note or "اتطمن عليه")
+        self.notify(members, u["id"], None, f"مكالمة مع {r[0]['name']} 📞", f"من {u['name']}" + (f": {note}" if note else ""))
 
     def do_call_undo(self, u, d, lv, members):
         self.x("DELETE FROM calls WHERE id=(SELECT id FROM calls WHERE relative=? AND user=? AND at>=? ORDER BY id DESC LIMIT 1)",
@@ -274,7 +275,7 @@ class Bond:
             raise ApiError("اختار حد من العيلة")
         body = text(d, "text", 200)
         self.x("INSERT INTO thanks(sender,target,text,at) VALUES(?,?,?,?)", u["id"], to, body, ts())
-        self.notify(members, u["id"], to, f"{u['name']} بيشكرك 💛", body)
+        self.notify(members, u["id"], to, f"كلمة شكر من {u['name']} 💛", body)
 
     def do_thanks_delete(self, u, d, lv, members):
         self.x("DELETE FROM thanks WHERE id=? AND sender=?", integer(d, "id"), u["id"])
@@ -336,10 +337,10 @@ class Bond:
             return
         note = text(d, "note", 140, False)
         self.x("INSERT OR REPLACE INTO moods VALUES(?,?,?,?)", day, u["id"], mood, note)
-        # رقم 1 معناه «محتاج حد جنبي»، والتطبيق بيقول قبلها إن العيلة هيوصلها. مرة واحدة في اليوم
+        # رقم 1 معناه «نفسي حد جنبي»، والتطبيق بيقول قبلها إن العيلة هيوصلها. مرة واحدة في اليوم
         if mood == 1 and self.get(f"need{u['id']}") != day:
             self.put(f"need{u['id']}", day)
-            self.notify(members, u["id"], None, f"{u['name']} محتاج حد جنبه 💛", note or "كلمة منك هتفرق النهاردة")
+            self.notify(members, u["id"], None, f"{u['name']}: نفسي حد جنبي 💛", note or "كلمة منك هتفرق النهاردة", urgent=True)
 
     # ---------- ساعة من غير موبايلات ----------
     def quiet_now(self):
@@ -352,7 +353,7 @@ class Bond:
             raise ApiError("فيه قعدة شغالة دلوقتي. ادخل معاهم")
         qid = self.x("INSERT INTO quiet(by,minutes,at) VALUES(?,?,?)", u["id"], minutes, ts()).lastrowid
         self.x("INSERT INTO quiet_in VALUES(?,?)", qid, u["id"])
-        self.notify(members, u["id"], None, "سيبوا الموبايلات وتعالوا 📵", f"{u['name']} بدأ قعدة {minutes} دقيقة من غير موبايلات")
+        self.notify(members, u["id"], None, "سيبوا الموبايلات وتعالوا 📵", f"قعدة {minutes} دقيقة مع {u['name']} من غير موبايلات")
 
     def quiet_active(self, d):
         now_on = self.quiet_now()
@@ -385,7 +386,7 @@ class Bond:
             raise ApiError("اختار يوم جاي، ولحد 20 سنة")
         self.limit_rows("capsules", 200)
         self.x("INSERT INTO capsules(by,text,open_on,at) VALUES(?,?,?,?)", u["id"], text(d, "text", 2000), open_on, ts())
-        self.notify(members, u["id"], None, f"{u['name']} كتب رسالة للمستقبل 💌", f"هتتفتح يوم {short(dt.date.fromisoformat(open_on))}")
+        self.notify(members, u["id"], None, f"رسالة للمستقبل من {u['name']} 💌", f"هتتفتح يوم {short(dt.date.fromisoformat(open_on))}")
 
     def do_capsule_delete(self, u, d, lv, members):
         self.delete_own(u, "capsules", integer(d, "id"))
@@ -416,16 +417,15 @@ class Bond:
         return not r or bool(r[0]["daily"])
 
     # ---------- شجرة الأسبوع ----------
-    def weeks(self, this, members, count=8):
-        """اللي العيلة عملته سوا كل أسبوع. بيتحسب من البيانات نفسها، فمفيش عداد يتلخبط."""
-        start = this - dt.timedelta(7 * (count - 1))
-        d0, t0, end = start.isoformat(), midnight(start), midnight(this + dt.timedelta(7))
+    def together(self, start, members):
+        """أيام كل حاجة العيلة عملتها سوا من يوم start. بيتحسب من البيانات نفسها، فمفيش عداد يتلخبط."""
+        d0, t0 = start.isoformat(), midnight(start)
         enough = max(2, (len(members) + 1) // 2)  # نص العيلة على الأقل
         found = {
             "meals": self.q("SELECT day FROM gather WHERE status='yes' AND day>=? GROUP BY day HAVING COUNT(*)>=?", d0, enough),
             "answers": self.q("SELECT day FROM answers WHERE day>=? GROUP BY day HAVING COUNT(*)>1", d0),
             # لمّة حصلت فعلًا، واتنين على الأقل كانوا جايين
-            "plans": self.q("SELECT at FROM plans p WHERE at>=? AND at<=? AND (SELECT COUNT(*) FROM votes WHERE plan=p.id AND vote='yes')>1", t0, min(ts(), end)),
+            "plans": self.q("SELECT at FROM plans p WHERE at>=? AND at<=? AND (SELECT COUNT(*) FROM votes WHERE plan=p.id AND vote='yes')>1", t0, ts()),
             # نفس القريب في نفس اليوم مكالمة واحدة
             "calls": self.q("SELECT MIN(at) at FROM calls WHERE at>=? GROUP BY relative, date(at,'unixepoch','localtime')", t0),
             "memories": self.q("SELECT at FROM memories WHERE at>=?", t0),
@@ -434,10 +434,12 @@ class Bond:
             # كملت للآخر واتنين على الأقل كانوا فيها
             "quiet": self.q("SELECT at FROM quiet q WHERE stopped=0 AND at>=? AND at+minutes*60<=? AND (SELECT COUNT(*) FROM quiet_in WHERE quiet=q.id)>1", t0, ts()),
         }
+        return {k: [dt.date.fromisoformat(r["day"]) if "day" in r else dt.date.fromtimestamp(r["at"]) for r in rows] for k, rows in found.items()}
+
+    def weeks(self, this, members, count=8):
         did = {this - dt.timedelta(7 * i): dict.fromkeys(WEIGHTS, 0) for i in range(count)}
-        for kind, rows in found.items():
-            for r in rows:
-                w = week_start(dt.date.fromisoformat(r["day"]) if "day" in r else dt.date.fromtimestamp(r["at"]))
+        for kind, days in self.together(this - dt.timedelta(7 * (count - 1)), members).items():
+            for w in map(week_start, days):
                 if w in did:
                     did[w][kind] += 1
         out = []
@@ -445,6 +447,10 @@ class Bond:
             drops = sum(each * min(n[k], top) for k, (each, top) in WEIGHTS.items())
             out.append({"start": w.isoformat(), "did": n, "drops": drops, "stage": sum(drops >= x for x in STAGES)})
         return out
+
+    def books(self):
+        """السنين اللي ليها كتاب"""
+        return [int(r["y"]) for r in self.q("SELECT DISTINCT substr(day,1,4) y FROM memories UNION SELECT DISTINCT substr(day,1,4) FROM answers ORDER BY 1 DESC")]
 
     # ---------- اللي بيتبعت للتطبيق ----------
     def bond_state(self, uid, members):
@@ -467,10 +473,11 @@ class Bond:
             "question": {"day": d, "text": q["text"], "by": q["by"], "answered": [a["user"] for a in answers], "mine": mine,
                          "answers": answers if mine else [], "streak": self.streak(t), "past": past},
             "ramadan": self.ramadan(t),
+            "books": self.books(),
             "moods": {str(m["user"]): {"mood": m["mood"], "note": m["note"]} for m in self.q("SELECT * FROM moods WHERE day=?", d)},
             "quiet": self.quiet_state(),
             "capsules": self.capsules_state(t),
-            "gather": {"meal": self.meal(), "goal": int(self.get("goal", 3)),
+            "gather": {"meal": self.meal(), "usual": self.get("meal", "الغدا"), "goal": int(self.get("goal", 3)),
                        "today": {str(g["user"]): g["status"] for g in self.q("SELECT * FROM gather WHERE day=?", d)}},
             "plans": plans,
             "occasions": self.occasions_state(t),
@@ -490,9 +497,11 @@ class Bond:
         for m in members:
             if self.daily_on(m["id"]):
                 self.notify([m], None, None, "سؤال النهاردة 💬", self.question(t)["text"])
+        if t == week_start(t) and len(members) > 1 and self.weeks(t, members, 2)[1]["drops"]:
+            self.notify(members, None, None, "جريدة الأسبوع نزلت 🗞️", "شوفوا عملتوا إيه سوا الأسبوع اللي فات")
         for c in self.q("SELECT * FROM capsules WHERE open_on=?", t.isoformat()):
             who = next((m["name"] for m in members if m["id"] == c["by"]), "حد من العيلة")
-            self.notify(members, None, None, "رسالة من الماضي اتفتحت 💌", f"{who} كتبها يوم {short(dt.date.fromtimestamp(c['at']))}")
+            self.notify(members, None, None, "رسالة من الماضي اتفتحت 💌", f"من {who}، اتكتبت يوم {short(dt.date.fromtimestamp(c['at']))}")
         for o in self.occasions_state(t):
             left = o["left"]
             if o["code"]:
@@ -510,7 +519,7 @@ class Bond:
                             f"{name} {'بكرة' if left == 1 else 'بعد 3 أيام'} 🎁", "لسه فيه وقت لمفاجأة صغيرة")
         for r in self.relatives_state(t):
             if r["left"] <= 0 and r["left"] % 3 == 0:  # نفكّر كل 3 أيام، مش كل يوم
-                self.notify(members, None, None, f"{r['name']} وحشاه مكالمتكم 📞", "مين هيكلمه النهاردة؟")
+                self.notify(members, None, None, f"بقالنا كتير ماكلمناش {r['name']} 📞", "مين هيتصل النهاردة؟")
         a = midnight(t + dt.timedelta(1))
         for p in self.q("SELECT * FROM plans WHERE at>=? AND at<?", a, a + 86400):
             no = {v["user"] for v in self.q("SELECT user FROM votes WHERE plan=? AND vote='no'", p["id"])}

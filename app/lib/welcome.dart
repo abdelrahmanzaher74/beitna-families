@@ -9,7 +9,7 @@ import 'ui.dart';
 /// أقسام البداية. الاسم والشرح هنا، والتفاصيل عند السيرفر.
 const starters = {
   'money': ('💵 فلوس البيت', 'المصاريف، والباقي معاكم كام'),
-  'fridge': ('🧊 التلاجة', 'اكتب جبت إيه وهي ترتّب نفسها'),
+  'fridge': ('❄️ التلاجة', 'اكتب جبت إيه وهي ترتّب نفسها'),
   'shopping': ('🛒 الطلبات', 'قايمة واحدة لكل البيت'),
   'meals': ('🍲 الأكل', 'هناكل إيه من اللي في التلاجة'),
   'lessons': ('📖 الحصص', 'طلاب ومواعيد واشتراكات'),
@@ -174,6 +174,8 @@ class _WelcomePageState extends State<WelcomePage> {
   Widget send(String label) => Padding(
       padding: const EdgeInsets.only(top: 4), child: FilledButton(onPressed: busy ? null : submit, child: Text(busy ? 'ثواني...' : label)));
 
+  Widget privacy() => TextButton(onPressed: () => openPrivacy(context, widget.s), child: const Text('خصوصية بيانات العيلة'));
+
   List<Widget> body(BuildContext context) => switch (step) {
         _Step.start => [
             ExcludeSemantics(
@@ -211,6 +213,7 @@ class _WelcomePageState extends State<WelcomePage> {
                   onChanged: (on) => setState(() => on! ? chosen.add(x.key) : chosen.remove(x.key))),
             const SizedBox(height: 12),
             send('اعمل العيلة'),
+            privacy(),
           ],
         _Step.invite => [
             title('كود الدعوة', 'اللي عمل العيلة بعتهولك. شكله زي ABCD-EFGH-JKMN'),
@@ -222,6 +225,7 @@ class _WelcomePageState extends State<WelcomePage> {
             field('name', 'اسمك', help: 'زي ما العيلة بتناديك'),
             ...account_,
             send('ادخل العيلة'),
+            privacy(),
           ],
         _Step.login => [
             title('أهلًا بيك تاني'),

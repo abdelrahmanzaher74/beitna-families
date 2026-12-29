@@ -229,9 +229,9 @@ class ShoppingPage extends StatelessWidget {
         Expanded(
             child: OutlinedButton.icon(
                 onPressed: () => run(context, s, 'post', {'kind': 'out', 'text': 'حد محتاج حاجة أجيبها معايا؟'},
-                    ok: 'العيلة عرفت إنك نازل'),
+                    ok: 'اتبعتت للعيلة'),
                 icon: const Icon(Icons.directions_walk),
-                label: const Text('أنا نازل'))),
+                label: const Text('هنزل أشتري'))),
       ]),
       const SizedBox(height: 12),
       if (list.isEmpty) const Empty('مفيش طلبات. ضيف أي حاجة ناقصة والعيلة كلها هتشوفها'),

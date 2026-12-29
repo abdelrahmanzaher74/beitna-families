@@ -2,6 +2,7 @@ import 'package:beitna/notifs.dart';
 import 'package:beitna/store.dart';
 import 'package:beitna/ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   const both = [
@@ -45,6 +46,28 @@ void main() {
     expect(r.map((x) => x.at).toList(), [DateTime(2026, 12, 29, 18)]);
   });
 
+  test('القعدة من غير موبايلات: تذكير لما تخلص، والإشعارات بتستنى من غير ما تضيع', () async {
+    final ends = DateTime(2026, 12, 28, 13);
+    Json quiet(List<int> inside) =>
+        {...state(const []), 'plans': [], 'quiet': {'ends': ends.millisecondsSinceEpoch ~/ 1000, 'in': inside}};
+    expect(buildReminders(quiet([1, 2]), now).map((x) => x.at).toList(), [ends]);
+    expect(buildReminders(quiet([2]), now), isEmpty);
+    expect((quietUntil(quiet([2])), quietUntil({'quiet': null})), (0, 0));
+
+    final soon = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 600;
+    SharedPreferences.setMockInitialValues({quietKey: soon, 'last_notification': 4});
+    final prefs = await SharedPreferences.getInstance();
+    final news = [{'id': 5, 'title': 'x', 'body': 'x'}];
+    await showNews(prefs, news);
+    expect(prefs.getInt('last_notification'), 4); // لسه ماتعرضش، فهييجي تاني
+    await showNews(prefs, [{...news.first, 'urgent': 1}]); // حد محتاجهم: بتوصل حتى في القعدة
+    expect(prefs.getInt('last_notification'), 5);
+    await prefs.setInt('last_notification', 4);
+    await prefs.setInt(quietKey, soon - 1200);
+    await showNews(prefs, news);
+    expect(prefs.getInt('last_notification'), 5);
+  });
+
   test('عنوان السيرفر', () {
     expect(normalizeBase(' Name.Example.com/ '), 'https://name.example.com');
     expect(normalizeBase('http://name.example.com'), 'https://name.example.com'); // عمره ما يبقى من غير تشفير
@@ -52,11 +75,27 @@ void main() {
     expect(normalizeBase('http://192.168.1.5:9000'), 'http://192.168.1.5:9000');
   });
 
+  test('أرقام التليفونات بتتقري بترتيبها وتتصل، والباقي مايتلمسش', () {
+    // المسافات بتتقلب جوه الكلام العربي، فبتبقى مسافة لازقة وقبلها وبعدها علامة اتجاه
+    expect(tidy('السباك 0100 000 0000 بعد 5'), 'السباك \u200E0100\u00A0000\u00A00000\u200E بعد 5');
+    expect(tidy('+20 100 000 0000'), '\u200E+20\u00A0100\u00A0000\u00A00000\u200E');
+    expect(tidy('حساب 1234 5678 9012 3456'), 'حساب \u200E1234\u00A05678\u00A09012\u00A03456\u200E');
+    for (final same in ['هات 2 كيلو', '5 10 15 20', 'يوم 2027-01-05', 'مقاس 43 و 44', '01000000000', '']) {
+      expect(tidy(same), same);
+    }
+    expect(phonesIn('السباك 0100 000 0000، والكهربائي ٠١١٠ ٠٠٠ ٠٠٠٠ والعيادة +20-2-20000000').map(phoneOf), ['01000000000', '01100000000', '+20220000000']);
+    expect(phonesIn('01000000000 01100000000'), ['01000000000', '01100000000']); // اتنين جنب بعض
+    expect(phonesIn('0100 000 0000\n0100 000 0000').length, 1);
+    expect(phonesIn('يوم 01-05-2027 الساعة 5، حساب 1234 5678 9012، و15000 ج'), isEmpty);
+  });
+
   test('أرقام وإيموجي وأيام', () {
     expect(toLatin('٢٥٫٥'), '25.5');
     expect(num2(2.5), '2.5');
     expect(num2(40.0), '40');
     expect(emojiFor('صلصة طماطم'), '🥫');
+    expect([1, 2, 30, 60, 90, 120, 200].map(howLong), ['دقيقة', 'دقيقتين', '30 دقيقة', 'ساعة', 'ساعة ونص', 'ساعتين', '3 ساعات و20 دقيقة']);
+    expect([1, 2, 3, 11].map(times), ['مرة', 'مرتين', '3 مرات', '11 مرة']);
     expect(clock(DateTime(2026, 1, 1, 0, 5)), '12:05 ص');
     expect([-11, -3, -2, 0, 1, 2, 3, 11].map(inDays),
         ['متأخر 11 يوم', 'متأخر 3 أيام', 'متأخر يومين', 'النهاردة', 'بكرة', 'بعد يومين', 'بعد 3 أيام', 'بعد 11 يوم']);

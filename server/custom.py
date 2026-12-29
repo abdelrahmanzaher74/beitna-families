@@ -12,7 +12,7 @@ NONE, VIEW, EDIT = 0, 1, 2
 # الفلوس والحصص مقفولين على العضو الجديد لحد ما حد يفتحهم له
 BUILTIN = {
     "money": ("فلوس البيت", "💵", NONE, EDIT),
-    "fridge": ("التلاجة", "🧊", EDIT, EDIT),
+    "fridge": ("التلاجة", "❄️", EDIT, EDIT),
     "shopping": ("الطلبات", "🛒", EDIT, EDIT),
     "meals": ("الأكل", "🍲", VIEW, EDIT),
     "lessons": ("الحصص", "📖", NONE, NONE),

@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 import 'custom.dart';
 import 'house.dart';
 import 'lessons.dart';
+import 'moments.dart';
+import 'paper.dart';
 import 'store.dart';
 import 'together.dart';
 import 'tree.dart';
 import 'ui.dart';
 
-const gatherAnswers = {'yes': 'جاي', 'late': 'هتأخر، سيبولي', 'no': 'مش جاي'};
+const gatherAnswers = {'yes': 'هاكل معاكم', 'late': 'هتأخر، سيبولي', 'no': 'مش هقدر'};
 
 class TodayPage extends StatelessWidget {
   const TodayPage(this.s, this.goTo, {super.key});
@@ -28,7 +30,21 @@ class TodayPage extends StatelessWidget {
 
     return PageList(store: s, children: [
       const SizedBox(height: 4),
+      QuietCard(s, onlyRunning: true),
       _WeekCard(s),
+      if (paperWeek(s) != null && const [DateTime.saturday, DateTime.sunday].contains(DateTime.now().weekday))
+        Panel(
+            onTap: () => openPaper(context, s),
+            child: const Row(children: [
+              Text('🗞️', style: TextStyle(fontSize: 28)),
+              SizedBox(width: 12),
+              Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('جريدة الأسبوع نزلت', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                Text('شوفوا عملتوا إيه سوا الأسبوع اللي فات', style: faded),
+              ])),
+              Icon(Icons.chevron_right, color: Colors.black38),
+            ])),
       if (s.people.length == 1)
         Panel(
             color: cream,
@@ -40,13 +56,14 @@ class TodayPage extends StatelessWidget {
       if (asked.isNotEmpty) const Section('مطلوب منك'),
       for (final p in asked) _request(context, p),
       _MealCard(s, lunch),
+      MoodCard(s),
       QuestionCard(s),
       if (todo.isNotEmpty) const Section('ماتنسوش'),
       if (todo.isNotEmpty) Panel(child: Column(children: todo)),
       Section('كلام العيلة',
           action: Wrap(spacing: 4, children: [
             TextButton(onPressed: () => _message(context), child: const Text('رسالة')),
-            TextButton(onPressed: () => _ask(context), child: const Text('محتاج حاجة')),
+            TextButton(onPressed: () => _ask(context), child: const Text('اطلب حاجة')),
           ])),
       if (rest.isEmpty) const Empty('لسه مفيش رسايل. قول لهم صباح الخير'),
       for (final p in rest) _post(context, p),
@@ -63,13 +80,13 @@ class TodayPage extends StatelessWidget {
     if (others.isEmpty) return toast(context, 'ادعي حد من العيلة الأول');
     final who = await sheet<int>(
         context,
-        'محتاج حاجة من مين؟',
+        'الطلب من مين؟',
         (c) => Column(children: [
               for (final p in others) ListTile(leading: Face(s, p['id']), title: Text(p['name']), onTap: () => Navigator.pop(c, p['id'])),
               ListTile(leading: const Icon(Icons.groups_outlined, size: 34), title: const Text('أي حد فاضي'), onTap: () => Navigator.pop(c, 0)),
             ]));
     if (who == null || !context.mounted) return;
-    final t = await askText(context, 'محتاج إيه؟', label: 'مثلًا: هات عيش وأنت راجع', button: 'ابعت');
+    final t = await askText(context, 'الطلب إيه؟', label: 'مثلًا: هات عيش وأنت راجع', button: 'ابعت');
     if (t != null && context.mounted) {
       await run(context, s, 'post', {'kind': 'request', 'text': t, 'target': who == 0 ? null : who}, ok: 'اتبعتت');
     }
@@ -96,10 +113,16 @@ class TodayPage extends StatelessWidget {
     for (final o in s.list('occasions')) {
       if (o['left'] <= 3) add(o['left'], occasionIcon(o), occasionTitle(o), inDays(o['left']), onTap: () => goTo(1));
     }
+    for (final c in s.list('capsules')) {
+      if (c['left'] == 0) {
+        add(0, '💌', 'رسالة من ${s.nameOf(c['by'])} اتفتحت', 'اتكتبت يوم ${dateOnly(at(c['at']))}',
+            onTap: () => open(context, s, 'رسايل للمستقبل', (_) => CapsulesPage(s)));
+      }
+    }
     for (final r in s.list('relatives')) {
       if (r['left'] <= 0) {
         add(r['left'], '📞', 'كلموا ${r['name']}', 'آخر مكالمة ${lastCall(r)}',
-            trailing: TextButton(onPressed: () => logCall(context, s, r), child: const Text('كلمته')));
+            trailing: TextButton(onPressed: () => logCall(context, s, r), child: const Text('اتكلمنا')));
       }
     }
     final due = s.state!['cash']?['next_due'] as int?;
@@ -137,8 +160,9 @@ class TodayPage extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(p['text'], style: Theme.of(context).textTheme.titleMedium),
+            Text(tidy(p['text']), style: Theme.of(context).textTheme.titleMedium),
             Text('${s.nameOf(p['sender'])}، ${when(at(p['at']))}', style: faded.copyWith(fontSize: 13)),
+            Calls(p['text']),
           ])),
         ]),
         const SizedBox(height: 8),
@@ -165,10 +189,11 @@ class TodayPage extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${s.nameOf(p['sender'])}$to، ${when(at(p['at']))}', style: faded.copyWith(fontSize: 13)),
           const SizedBox(height: 2),
-          Text('${icon == null ? '' : '$icon '}${p['text']}', style: const TextStyle(fontSize: 16, height: 1.4)),
+          Text('${icon == null ? '' : '$icon '}${tidy(p['text'])}', style: const TextStyle(fontSize: 16, height: 1.4)),
+          Calls(p['text']),
           for (final r in replies.entries) Text('${s.nameOf(int.parse(r.key))}: ${r.value}', style: const TextStyle(color: teal)),
           if (p['kind'] == 'request')
-            Text(p['done_by'] == null ? 'لسه' : '✅ خلصها ${s.nameOf(p['done_by'])}', style: const TextStyle(color: teal)),
+            Text(p['done_by'] == null ? 'لسه' : '✅ خلص على إيد ${s.nameOf(p['done_by'])}', style: const TextStyle(color: teal)),
           if (p['kind'] == 'out' && !mine && s.can('shopping') && daysBetween(at(p['at']), DateTime.now()) == 0)
             const Text('ضيف اللي ناقصك في الطلبات', style: faded),
         ])),
@@ -258,14 +283,14 @@ class _MealCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
-              child: Text(lunch == null ? 'جاي على ${g['meal']} النهاردة؟' : '🍲 ${lunch!['text']}',
+              child: Text(lunch == null ? 'معانا على ${g['meal']} النهاردة؟' : '🍲 ${lunch!['text']}',
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
           if (s.isManager)
             InkWell(
                 onTap: () => sheet(context, 'لمّة الأكل', (_) => _GatherForm(s)),
                 child: const Tooltip(message: 'غيّر الوجبة والهدف', child: Icon(Icons.tune, size: 20, color: Colors.black45))),
         ]),
-        if (lunch != null) Text('${g['meal']} النهاردة. جاي؟', style: faded),
+        if (lunch != null) Text('${g['meal']} النهاردة. معانا؟', style: faded),
         const SizedBox(height: 10),
         Pick(gatherAnswers, mine, (v) => run(context, s, 'gather_set', {'status': v == mine ? '' : v})),
         const SizedBox(height: 6),
@@ -298,7 +323,7 @@ class _GatherForm extends StatefulWidget {
 }
 
 class _GatherFormState extends State<_GatherForm> {
-  late String meal = widget.s.map('gather')['meal'];
+  late String meal = widget.s.map('gather')['usual'];
   late int goal = widget.s.map('gather')['goal'];
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -310,6 +335,7 @@ class _GatherFormState extends State<_GatherForm> {
         const SizedBox(height: 8),
         Pick({for (var i = 1; i <= 7; i++) i: '$i'}, goal, (v) => setState(() => goal = v)),
         const Text('ابدأوا برقم سهل وزوّدوه.', style: faded),
+        if (widget.s.state!['ramadan'] > 0) const Text('في رمضان اللمّة على الفطار، وبعده بترجع زي ما اخترتوا.', style: faded),
         const SizedBox(height: 16),
         FilledButton(
             onPressed: () async {
@@ -380,7 +406,7 @@ class _QuestionCardState extends State<QuestionCard> {
                 others == 0
                     ? 'لسه محدش جاوب. ابدأ أنت'
                     : others == 1
-                        ? '${s.nameOf(answered.firstWhere((x) => x != s.myId))} جاوب. جاوب عشان تشوف قال إيه'
+                        ? 'فيه إجابة من ${s.nameOf(answered.firstWhere((x) => x != s.myId))}. جاوب عشان تشوفها'
                         : '$others جاوبوا. جاوب عشان تشوف قالوا إيه',
                 style: faded),
         ] else ...[
@@ -415,7 +441,7 @@ class AnswerRow extends StatelessWidget {
           Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(s.nameOf(a['user']), style: faded.copyWith(fontSize: 13)),
-            Text(a['text'], style: const TextStyle(fontSize: 16, height: 1.4)),
+            Text(tidy(a['text']), style: const TextStyle(fontSize: 16, height: 1.4)),
           ])),
         ]),
       );
@@ -490,7 +516,7 @@ class _GuessGameState extends State<_GuessGame> {
       return Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text('$score من ${rounds.length}', style: const TextStyle(fontSize: 48, fontWeight: FontWeight.w800, color: teal)),
-        Text(score * 2 >= rounds.length ? 'أنت حافظ عيلتك 👏' : 'محتاجين تقعدوا مع بعض أكتر 😄', style: const TextStyle(fontSize: 17)),
+        Text(score * 2 >= rounds.length ? 'العيلة دي محفوظة 👏' : 'محتاجين تقعدوا مع بعض أكتر 😄', style: const TextStyle(fontSize: 17)),
         const SizedBox(height: 20),
         FilledButton(onPressed: () => Navigator.pop(context), child: const Text('تمام')),
       ]));

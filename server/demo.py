@@ -76,12 +76,19 @@ class Demo:
         call("mona", "occasion_save", name="يوسف", kind="birthday", month=soon.month, day=soon.day, year=2012, person=ids["yousef"])
         call("omar", "occasion_save", name="عمر ومنى", kind="anniversary", month=9, day=15, year=2008)
         call("mona", "occasion_save", name="ذكرى تخرّج منى", kind="other", month=6, day=2)
+        for code in ("ramadan", "fitr", "spring"):
+            call("mona", "season_toggle", code=code)
+        call("laila", "capsule_add", text="يا ليلى الكبيرة، لسه بتحبي القطط؟ ويوسف لسه بيغلبك في الكوتشينة؟", open_on=self.real.date().isoformat())
+        call("omar", "capsule_add", text="السنة الجاية نكون سافرنا أسوان زي ما وعدتكم", open_on=self.ahead(386))
         chores = call("omar", "section_add", title="مهام البيت", icon="🧹", template="chores", member_level=1)["section"]
         bills = call("omar", "section_add", title="أقساط وفواتير", icon="💳", template="payments", member_level=0)["section"]
         drugs = call("omar", "section_add", title="صيدلية البيت", icon="💊", template="stock", member_level=2)["section"]
         dates = call("mona", "section_add", title="مواعيد الدكاترة", icon="📅", template="dates", member_level=1)["section"]
         trip = call("mona", "section_add", title="شنطة السفر", icon="🧳", template="list", member_level=2)["section"]
         notes = call("mona", "section_add", title="أرقام مهمة", icon="📝", template="notes", member_level=1)["section"]
+        khatma = call("omar", "section_add", title="ختمة العيلة", icon="🕌", template="khatma", member_level=2)["section"]
+        for part, who, do in ((1, "omar", "done"), (2, "omar", "take"), (3, "mona", "done"), (4, "mona", "take"), (30, "laila", "done"), (29, "yousef", "take")):
+            call(who, "part_" + do, section=khatma, part=part)
         for title, who, points, every in (("غسيل المواعين", "yousef", 5, 1), ("ترتيب الأوضة", "laila", 5, 7), ("ري الزرع", None, 10, 3)):
             call("omar", "entry_save", section=chores, title=title, person=ids.get(who), points=points, every_days=every, due=self.ahead(0))
         for title, amount, at in (("إيجار الشقة", 4500, 24), ("النت", 390, 21), ("قسط التلاجة", 850, 18)):
@@ -130,6 +137,9 @@ class Demo:
         call("omar", "plan_add", title="فيلم في البيت", place="", note="ليلى تختار", at=common.ts() + 86400 * 2)
         for who in ("mona", "yousef"):
             call(who, "plan_vote", id=self.state(who)["plans"][-1]["id"], vote="yes")
+        self.day(9, 20)  # الأسبوع اللي فات
+        call("mona", "quiet_start", minutes=60)
+        call("yousef", "quiet_join", id=self.state("mona")["quiet"]["id"])
         self.day(0, 13)
         got = call("mona", "parse", text="2 كيلو طماطم وكيلو لبن و12 بيضة و2 كيلو فراخ و3 كيلو رز وكيلو عدس و2 كيس مكرونة وكيلو بصل و3 علب صلصة")["parsed"]
         call("mona", "items_add", items=got)
@@ -145,6 +155,12 @@ class Demo:
         call("mona", "post", kind="lunch", text="كشري")
         call("omar", "question_ask", text="لو معانا أسبوع أجازة، نقضيه فين؟")
         call("omar", "invite_create", label="تيتة أم عمر", role="member", levels={"money": 0})
+        call("omar", "mood_set", mood=4)
+        call("laila", "mood_set", mood=5, note="خدت النجمة في الرسم")
+        call("yousef", "mood_set", mood=1, note="الماتش كان صعب")
+        self.clock = dt.datetime.now()  # شغالة دلوقتي بجد، مش بوقت العيلة التجريبية
+        call("omar", "quiet_start", minutes=60)
+        call("laila", "quiet_join", id=self.state("omar")["quiet"]["id"])
 
     def entry(self, section, title):
         return next(e["id"] for e in self.state("omar")["entries"][section] if e["title"] == title)
