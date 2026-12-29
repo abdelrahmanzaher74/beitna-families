@@ -40,7 +40,7 @@
 
 من غيرها كل حاجة شغالة، بس الموبايل المقفول بيسأل كل ربع ساعة. الخدمة مجانية.
 
-1. من [console.firebase.google.com](https://console.firebase.google.com) اعمل مشروع جديد، ومن غير Google Analytics.
+1. من [console.firebase.google.com](https://console.firebase.google.com) اعمل مشروع جديد، ومن غير Google Analytics. الموقع مابيفتحش غير لما حساب Google يبقى مفعّل عليه التحقق بخطوتين.
 2. ضيف تطبيق Android واسمه `com.beitna.families`. نزّل `google-services.json` وحطه في `app/android/app/`.
 3. من Project settings ثم Service accounts دوس Generate new private key. **الملف ده سر:** ارفعه على PythonAnywhere من صفحة Files، وشغّل `python3 families/online.py setup` تاني. هينقله جوه `families-data` ويقول `Instant notifications: ready`. بعدها Reload، وامسح الملف من اللابتوب.
 4. ابني التطبيق من الأول (الخطوة اللي بعدها).
