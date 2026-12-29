@@ -1,45 +1,71 @@
-# بيتنا للعائلات
+# Beitna for Families
 
-تطبيق أندرويد عربي بيرجّع العيلة تتجمع: مين هيتغدى معانا، سؤال كل يوم، لمّات وخروجات، ذكريات، وتذكير بمكالمة اللي بنحبهم. ومعاه تنظيم البيت: الفلوس، التلاجة، الطلبات، الحصص، وأي قسم العيلة تعمله بنفسها.
+[العربية](README.ar.md)
 
-ماما وبابا والأولاد كل واحد ليه ركن بأدواته: منيو الأسبوع، التزامات الشهر، إذن الخروج، المصروف، النقط والمكافآت، وجدول الأولاد. والأولاد يقدروا يشغّلوا مكانهم لأهلهم، وتنبيه لو خرجوا برا نطاق متحدد. قواعد المكان في [الخطة](docs/PLAN.md#قواعد-المكان).
+**Beitna** ("our home") is an Arabic family app that measures success by how often the family sits down together, not by screen time. The Android app is built with Flutter, and the server is plain Python with no third-party packages.
 
-![الرئيسية، ركن ماما، ومتابعة الأولاد](docs/shots/home.png)
+![Home, Mum's corner and the children's overview](docs/shots/home.png)
 
-![الخريطة، صفحة مكاني، وركن الابن](docs/shots/location.png)
+![Map and zones, the child's own location page, and a son's corner](docs/shots/location.png)
 
-العيلة اللي في الصور خيالية، من `server/demo.py`.
+The family in the screenshots is made up. It comes from `server/demo.py`.
 
-- **الخطة والأولويات:** [docs/PLAN.md](docs/PLAN.md)
-- **تشغيله على النت:** [docs/HOSTING.md](docs/HOSTING.md)
-- **صفحة الإدارة:** `/admin` على السيرفر. مين سجّل وإمتى وآخر يوم فتح فيه، من غير أي كلام من جوه العائلات. ومنها تعديل أي حساب أو عيلة أو مسحهم، والعيلة بيوصلها إشعار.
-- `server/`: السيرفر، Python من غير أي مكتبات خارجية. كل عيلة بياناتها في ملف لوحدها.
-- `app/`: تطبيق Flutter. الشكل كله (الألوان، الخطوط، الكروت) في `lib/look.dart`، وواجهة البيت في `lib/front.dart`. الجزء الوحيد المكتوب لأندرويد نفسه هو خدمة المكان: `WhereService.kt`.
+## Features
 
-## تشغيل
+- **Together:** who is coming to lunch, a daily question whose answers stay hidden until you answer, outings with a vote, reminders to call grandparents, and shared memories
+- **The home:** money, groceries, the fridge, chores and appointments, plus sections each family builds from templates
+- **A corner for everyone:** Mum, Dad and each child get their own tools, such as the weekly menu, permission to go out, pocket money, points and rewards
+- **Children's location, by consent:** only the child can switch it on, from their own phone, and only Mum and Dad can see it. They get an alert when the child leaves a zone
+- **Phone-free hour:** the app goes quiet until the family is done
+- **Invite codes, roles and permissions** for every member and section
+
+## How it works
+
+- **One database file per family.** Accounts live in their own SQLite file, and family code never opens another family's file
+- **Notifications carry no content.** Firebase only wakes the phone, which then fetches the text from the server
+- **Small server.** Python standard library only: `http.server` on a laptop, WSGI on a host, `scrypt` for passwords
+- **Daily backups,** each one restored as a check before it is kept
+- **Admin page** for accounts and server health. It shows no family messages, photos, spending or location, and families are notified of any change made to their accounts
+
+## Project structure
 
 ```
-cd server
-python server.py            # على الجهاز ده بس: http://127.0.0.1:8770
-python server.py --lan      # يفتح للموبايلات اللي على نفس الواي فاي
-python run_tests.py         # كل اختبارات السيرفر
-python demo.py --run --open # عيلة خيالية جاهزة للفرجة، بتتمسح لما تقفل السيرفر
+app/          Flutter app (Arabic, right to left)
+├── lib/      Screens, design system (look.dart) and the house front (front.dart)
+├── android/  Kotlin foreground service for location
+└── test/     Tests that tap the buttons on every screen
+server/       Python server, admin page and tests
+docs/         Product plan and hosting guide (Arabic)
+```
 
-cd app
-flutter test                       # بيدوس على كل زرار في كل شاشة. محتاج python على الجهاز
-flutter test tool/make_icons.dart  # بيرسم الأيقونات من جديد
+## Run it
+
+The server needs Python 3.10 or later. The app needs a Flutter version that includes Dart 3.13.1 or later.
+
+```bash
+git clone https://github.com/abdelrahmanzaher74/beitna-families.git
+cd beitna-families/server
+python server.py            # http://127.0.0.1:8770
+python server.py --lan      # also open to phones on the same Wi-Fi
+
+cd ../app
+flutter pub get
 flutter build apk --release --no-shrink
-flutter build web --release --no-tree-shake-icons --no-web-resources-cdn  # بعدها انقل build/web لـ server/web
 ```
 
-نسخة المتصفح للفرجة على اللابتوب بس، فماترفعهاش على النت. بتجيب شكل الحروف والإيموجي من Google، وده مش مكتوب في صفحة الخصوصية. تطبيق الموبايل مابيعملش كده.
+Without a server address, the build asks for one when it opens. The [hosting guide](docs/HOSTING.md) covers putting it online and adding Firebase.
 
-الخطوط: Almarai وRakkas من Google Fonts، برخصة SIL OFL 1.1 (`app/assets/fonts`). الخريطة من OpenStreetMap، وده يكفي التجربة بس.
+## Tests
 
-## قواعد ماتتكسرش
+```bash
+cd server && python run_tests.py    # 154 server tests
+cd app && flutter test              # needs Python too: some tests run against the real server
+```
 
-1. مفيش بيانات عيلة ولا أكواد في الريبو. `.gitignore` بيمنعها، والمراجعة برضه.
-2. أي فعل جديد لازم يتكتب في `ACTIONS` ومعاه صلاحيته، وإلا السيرفر بيرفضه.
-3. كود العيلة الواحدة (`family.py` واللي معاه) عمره ما يفتح ملف عيلة تانية.
-4. مفتاح Firebase وباسورد الإدارة على الاستضافة بس. والرسالة اللي بتروح لـGoogle مفيهاش ولا كلمة (`push.py`).
-5. المكان الأوتوماتيك للأولاد بس، وصاحبه هو اللي بيشغّله. السيرفر بيرفض أي حد تاني (`places.py`).
+## Status
+
+In a private trial. Background location and instant notifications still need testing on real phones, and the privacy page is a draft.
+
+## Credits
+
+Fonts: Almarai and Rakkas, under the SIL Open Font License 1.1. Map data: © OpenStreetMap contributors.
