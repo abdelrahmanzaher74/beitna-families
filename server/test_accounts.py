@@ -2,6 +2,7 @@
 import http.client
 import io
 import json
+import sqlite3
 import tempfile
 import threading
 import time
@@ -15,14 +16,27 @@ from wsgiref.validate import validator
 import accounts
 import family
 import server
+from custom import BUILTIN
 
 PW = "correct horse"
 
 
 class Base(unittest.TestCase):
     beta = None
+    real_disk = False  # True: يستنى الهارد بعد كل حفظ زي السيرفر الحقيقي
 
     def setUp(self):
+        if not self.real_disk:
+            connect = sqlite3.connect
+
+            def fast(*a, **k):
+                db = connect(*a, **k)
+                db.execute("PRAGMA synchronous=OFF")
+                return db
+
+            p = mock.patch.object(sqlite3, "connect", fast)
+            p.start()
+            self.addCleanup(p.stop)
         # تشفير أخف في الاختبار بس، عشان السرعة
         p = mock.patch.dict(accounts.SCRYPT, {"n": 16, "p": 1})
         p.start()
@@ -62,7 +76,7 @@ class Base(unittest.TestCase):
         return self.state(t)["me"]["id"]
 
     def levels(self, t):
-        return {s["kind"]: s["level"] for s in self.state(t)["sections"]}
+        return {**dict.fromkeys(BUILTIN, 0), **{s["id"]: s["level"] for s in self.state(t)["sections"]}}
 
 
 class AccountsTest(Base):
@@ -147,7 +161,7 @@ class PermissionsTest(Base):
 
     def test_every_action_is_guarded(self):
         """عضو مقفول عليه كل السيكشنز مايقدرش يعمل أي فعل محتاج صلاحية"""
-        self.call("member_levels", {"user": self.uid(self.kid), "levels": dict.fromkeys(family.SECTIONS, 0)}, self.owner)
+        self.call("member_levels", {"user": self.uid(self.kid), "levels": dict.fromkeys(BUILTIN, 0)}, self.owner)
         s = self.state(self.kid)
         for k in ("cash", "expenses", "month", "items", "shopping", "recipes", "students"):
             self.assertNotIn(k, s)
@@ -155,7 +169,7 @@ class PermissionsTest(Base):
             self.assertTrue(hasattr(family.FamilyData, "do_" + a), a)
             if need:
                 self.assertEqual(self.code(a, {}, self.kid), 403, a)
-        self.call("member_levels", {"user": self.uid(self.kid), "levels": dict.fromkeys(family.SECTIONS, 1)}, self.owner)
+        self.call("member_levels", {"user": self.uid(self.kid), "levels": dict.fromkeys(BUILTIN, 1)}, self.owner)
         self.assertIn("cash", self.state(self.kid))
         for a, need in family.ACTIONS.items():
             if need:
@@ -283,6 +297,8 @@ class BetaTest(Base):
 
 
 class TransportTest(Base):
+    real_disk = True
+
     def test_http(self):
         web = Path(self.dir.name) / "web"
         web.mkdir()
@@ -326,20 +342,57 @@ class TransportTest(Base):
         self.assertEqual(call("/api/state", token=t)[1]["me"]["username"], "omar")
         self.assertEqual(call("/api/post", {}, t, length=10**8)[0], 413)
 
-    def test_strange_input(self):
-        """أي كلام غريب يرجع غلط مفهوم، مش وقوع سيرفر"""
+
+class JunkBase(Base):
+    """أي كلام غريب يرجع غلط مفهوم، مش وقوع سيرفر"""
+
+    def throw_junk(self, part):
         t = self.signup("omar")["token"]
-        junk = [None, "", "x", -1, 10**40, float("inf"), float("nan"), [], {}, [1], {"a": 1}, True]
-        for a in [*family.ACTIONS, *accounts.App.MANAGE]:
-            if a in ("logout", "account_delete", "family_delete", "password_change"):
-                continue
-            for j in junk:
-                d = {k: j for k in ("id", "user", "amount", "days", "text", "items", "name", "ingredients", "slots", "fee", "every_days", "due",
-                                    "levels", "role", "kind", "target", "label", "qty", "category", "answer", "confirm")}
-                self.app.limit.hits.clear()
-                self.assertNotEqual(self.code(a, d, t), 500, (a, j))
-        self.assertEqual(self.code("nope", {}, t), 404)
-        self.assertEqual(self.code("__class__", {}, t), 404)
+        keys = ("id user amount days text items name ingredients slots fee every_days due levels role kind target label qty category answer confirm "
+                "status meal goal at vote month day year person phone photo template icon title ids section member_level enabled points min_qty unit note").split()
+        junk = [None, "", "x", "5", -1, 0, 1, 10**40, float("inf"), float("nan"), [], {}, [1], {"a": 1}, [{"name": 1}], True, "\ud800"]
+        good = {"text": "x", "name": "x", "title": "x", "icon": "x", "amount": 5, "qty": 1, "unit": "x", "category": "x", "fee": 5, "every_days": 30,
+                "due": "2027-01-01", "slots": [], "kind": "other", "month": 1, "day": 1, "at": int(time.time()) + 999, "template": "chores",
+                "member_level": 1, "section": "c1", "vote": "yes", "id": 1, "meal": "x", "goal": 3, "ingredients": ["x"]}
+        skip = ("logout", "account_delete", "family_delete", "password_change")
+        self.call("section_add", good, t)
+        for a in [x for x in [*family.ACTIONS, *accounts.App.MANAGE] if x not in skip][part::3]:
+            # بيانات العيلة بتتبني مرة بعد كل فعل، مش بعد كل طلب، وإلا الاختبار ياخد دقايق
+            with mock.patch.object(accounts.App, "state", lambda *a: {}):
+                for j in junk:
+                    self.app.limit.hits.clear()
+                    self.assertNotEqual(self.code(a, dict.fromkeys(keys, j), t), 500, (a, j))
+                    for k in good:  # الباقي سليم وواحدة بس غريبة: بيوصل لأعمق مكان في الدالة
+                        self.assertNotEqual(self.code(a, {**good, k: j}, t), 500, (a, k, j))
+            self.state(t)
+        return t
+
+
+class JunkFirstTest(JunkBase):
+    def test(self):
+        self.throw_junk(0)
+
+
+class JunkSecondTest(JunkBase):
+    def test(self):
+        self.throw_junk(1)
+
+
+class JunkThirdTest(JunkBase):
+    def test(self):
+        self.throw_junk(2)
+
+
+class OddRequestsTest(Base):
+    def test_odd_requests(self):
+        t = self.signup("omar")["token"]
+        self.call("post", {"kind": "message", "text": "أهلا \ud83d"}, t)
+        self.assertEqual(self.state(t)["posts"][0]["text"].strip(), "أهلا")
+        self.assertEqual(self.call("post", {"kind": "message", "text": "أهلا 😀"}, t)["state"]["posts"][0]["text"], "أهلا 😀")
+        for name in ("nope", "__class__", "", "state", "photo"):
+            self.assertEqual(self.code(name, {}, t), 404)
+        for q in ("photo?id=x", "photo?id=1", "photo", "memories?day=&id=", "memories?day=x&id=x", "notifications?after=x", "nope", "act"):
+            self.assertIn(self.code(q, None, t), (400, 404), q)
 
 
 if __name__ == "__main__":

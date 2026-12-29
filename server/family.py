@@ -1,25 +1,19 @@
 """بيانات عيلة واحدة، في ملف لوحدها. الكود هنا عمره ما بيشوف ملف عيلة تانية."""
 import datetime as dt
+import itertools
 import json
 import sqlite3
-import time
 
-from common import ApiError, date, integer, number, text
+import common
+from bond import BOND_ACTIONS, BOND_SCHEMA, Bond
+from common import DAY, ApiError, advance, date, integer, midnight, number, text, today, ts
+from custom import BUILTIN, EDIT, SECTION_ACTIONS, SECTION_SCHEMA, Custom
 from groceries import key, parse, place_for
 
-DAY = 86400
 PLACES = ("fridge", "freezer", "pantry")
-NONE, VIEW, EDIT = 0, 1, 2
-
-SECTIONS = {"money": "فلوس البيت", "fridge": "التلاجة", "shopping": "الطلبات", "meals": "الأكل", "lessons": "الحصص"}
-# الفلوس والحصص مقفولين على العضو الجديد لحد ما حد يفتحهم له
-DEFAULTS = {
-    "owner": dict.fromkeys(SECTIONS, EDIT),
-    "admin": {"money": EDIT, "fridge": EDIT, "shopping": EDIT, "meals": EDIT, "lessons": NONE},
-    "member": {"money": NONE, "fridge": EDIT, "shopping": EDIT, "meals": VIEW, "lessons": NONE},
-}
 
 # كل فعل ومحتاج صلاحية إيه. فعل مش مكتوب هنا مش بيتنفذ.
+# None يعني متاح لكل الأعضاء، أو بيراجع صلاحيته بنفسه جوه الدالة.
 ACTIONS = {
     "cash_take": ("money", EDIT), "cash_undo": ("money", EDIT), "cycle_set": ("money", EDIT),
     "expense_add": ("money", EDIT), "expense_delete": ("money", EDIT),
@@ -30,16 +24,16 @@ ACTIONS = {
     "student_save": ("lessons", EDIT), "student_delete": ("lessons", EDIT),
     "student_pay": ("lessons", EDIT), "student_unpay": ("lessons", EDIT),
     "post": None, "reply": None, "request_done": None, "post_delete": None,
+    **BOND_ACTIONS, **SECTION_ACTIONS,
 }
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
-CREATE TABLE IF NOT EXISTS perms(user INTEGER, section TEXT, level INTEGER, PRIMARY KEY(user, section));
 CREATE TABLE IF NOT EXISTS cash(id INTEGER PRIMARY KEY, user INTEGER, amount REAL, at INTEGER);
 CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY, user INTEGER, personal INTEGER, amount REAL, category TEXT, note TEXT, at INTEGER);
 CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, name TEXT, k TEXT, qty REAL, unit TEXT, place TEXT, at INTEGER);
 CREATE TABLE IF NOT EXISTS recipes(id INTEGER PRIMARY KEY, name TEXT, ingredients TEXT);
-CREATE TABLE IF NOT EXISTS students(id INTEGER PRIMARY KEY, name TEXT, slots TEXT, fee REAL, every_days INTEGER, due TEXT, notes TEXT);
+CREATE TABLE IF NOT EXISTS students(id INTEGER PRIMARY KEY, name TEXT, slots TEXT, fee REAL, every_days INTEGER, due TEXT, anchor INTEGER, notes TEXT);
 CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY, student INTEGER, amount REAL, at INTEGER, prev_due TEXT);
 CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY, sender INTEGER, target INTEGER, kind TEXT, text TEXT, done_by INTEGER, at INTEGER);
 CREATE TABLE IF NOT EXISTS replies(post INTEGER, user INTEGER, answer TEXT, PRIMARY KEY(post, user));
@@ -48,15 +42,26 @@ CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, u
 """
 
 
-class FamilyData:
+class FamilyData(Bond, Custom):
+    serial = itertools.count()
+
     def __init__(self, path):
+        self.id = next(FamilyData.serial)
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=15)
         self.db.row_factory = sqlite3.Row
+        # مسح الصور يرجّع المساحة. لازم قبل أول جدول
+        self.db.execute("PRAGMA auto_vacuum=FULL")
+        # كتابة واحدة بدل واحدة لكل جدول
+        self.db.executescript("BEGIN;" + SCHEMA + SECTION_SCHEMA + BOND_SCHEMA + "COMMIT;")
         with self.db:
-            self.db.executescript(SCHEMA)
+            self.seed_sections()
 
     def close(self):
         self.db.close()
+
+    def version(self):
+        """رقم بيتغير مع أي كتابة، منا أو من نسخة تانية من السيرفر على نفس الملف"""
+        return self.id, self.db.total_changes, self.db.execute("PRAGMA data_version").fetchone()[0]
 
     def q(self, sql, *a):
         return [dict(r) for r in self.db.execute(sql, a)]
@@ -64,39 +69,43 @@ class FamilyData:
     def x(self, sql, *a):
         return self.db.execute(sql, a)
 
-    # ---------- الصلاحيات ----------
-    def levels(self, uid):
-        have = {r["section"]: r["level"] for r in self.q("SELECT * FROM perms WHERE user=?", uid)}
-        return {s: have.get(s, NONE) for s in SECTIONS}
+    def get(self, k, default=None):
+        r = self.q("SELECT v FROM settings WHERE k=?", k)
+        return r[0]["v"] if r else default
 
-    def set_levels(self, uid, levels):
-        for s, lv in levels.items():
-            self.x("INSERT OR REPLACE INTO perms VALUES(?,?,?)", uid, s, lv)
+    def put(self, k, v):
+        self.x("INSERT OR REPLACE INTO settings VALUES(?,?)", k, str(v))
 
     def forget(self, uid):
         """عضو خرج: بياناته الشخصية تتمسح، والمشترك بين العيلة يفضل"""
-        self.x("DELETE FROM perms WHERE user=?", uid)
+        self.forget_sections(uid)
+        self.forget_bond(uid)
         self.x("DELETE FROM expenses WHERE user=? AND personal=1", uid)
         self.x("DELETE FROM notifications WHERE user=?", uid)
         self.x("DELETE FROM replies WHERE user=?", uid)
-        self.x("DELETE FROM posts WHERE target=? AND target IS NOT NULL", uid)
+        self.x("DELETE FROM replies WHERE post IN (SELECT id FROM posts WHERE target=?)", uid)
+        self.x("DELETE FROM posts WHERE target=?", uid)
 
     # ---------- اللي كل واحد يشوفه ----------
-    def state(self, uid):
+    def state(self, uid, members):
         lv = self.levels(uid)
-        now = int(time.time())
-        month = int(dt.datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp())
+        month = midnight(today().replace(day=1))
         posts = self.q("SELECT * FROM posts WHERE target IS NULL OR target=? OR sender=? ORDER BY id DESC LIMIT 60", uid, uid)
+        replies = {}
+        for r in self.q("SELECT * FROM replies WHERE post>=?", posts[-1]["id"] if posts else 0):
+            replies.setdefault(r["post"], {})[str(r["user"])] = r["answer"]
         for p in posts:
-            p["replies"] = {str(r["user"]): r["answer"] for r in self.q("SELECT * FROM replies WHERE post=?", p["id"])}
+            p["replies"] = replies.get(p["id"], {})
 
         def by_category(where, *a):
             return self.q(f"SELECT category, SUM(amount) total FROM expenses WHERE {where} AND at>=? GROUP BY category ORDER BY total DESC", *a, month)
 
-        s = {"now": now, "posts": posts,
-             "sections": [{"kind": k, "title": t, "level": lv[k]} for k, t in SECTIONS.items()],
+        s = {"posts": posts,
+             "sections": [{"id": x["id"], "template": x["template"], "title": x["title"], "icon": x["icon"], "level": lv[x["id"]]}
+                          for x in self.sections() if lv[x["id"]]],
              "my_expenses": self.q("SELECT * FROM expenses WHERE personal=1 AND user=? ORDER BY at DESC, id DESC LIMIT 200", uid),
-             "my_month": by_category("personal=1 AND user=?", uid)}
+             "my_month": by_category("personal=1 AND user=?", uid),
+             **self.bond_state(uid, members), **self.custom_state(uid, lv)}
         if lv["money"]:
             days = self.cycle_days()
             last = self.q("SELECT * FROM cash ORDER BY at DESC, id DESC LIMIT 1")
@@ -122,25 +131,36 @@ class FamilyData:
         return s
 
     def cycle_days(self):
-        r = self.q("SELECT v FROM settings WHERE k='cycle_days'")
-        return int(r[0]["v"]) if r else 30
+        return int(self.get("cycle_days", 30))
 
     def recipes(self):
         stock = [set(key(r["name"]).split()) for r in self.q("SELECT name FROM items WHERE qty>0")]
         out = []
         for r in self.q("SELECT * FROM recipes"):
             r["ingredients"] = json.loads(r["ingredients"])
-            r["missing"] = [i for i in r["ingredients"] if not any(set(key(i).split()) <= s for s in stock)]
+            need = [(i, set(key(i).split())) for i in r["ingredients"]]
+            r["missing"] = [i for i, words in need if not any(words <= s for s in stock)]
             out.append(r)
         return sorted(out, key=lambda r: (len(r["missing"]) / max(1, len(r["ingredients"])), r["name"]))
 
     def notify(self, members, sender, target, title, body):
         for m in members:
             if m["id"] != sender and target in (None, m["id"]):
-                self.x("INSERT INTO notifications(user,title,body,at) VALUES(?,?,?,?)", m["id"], title, body, int(time.time()))
+                self.x("INSERT INTO notifications(user,title,body,at) VALUES(?,?,?,?)", m["id"], title, body, ts())
 
     def notifications(self, uid, after):
         return {"items": self.q("SELECT id,title,body FROM notifications WHERE user=? AND id>? ORDER BY id LIMIT 30", uid, after)}
+
+    def tick(self, members):
+        """تنبيهات الصبح: أول حد تطبيقه يسأل بعد 9 بيشغّلها للعيلة كلها، مرة في اليوم"""
+        t = today().isoformat()
+        if common.now().hour < 9 or self.get("tick") == t:
+            return
+        with self.db:
+            self.put("tick", t)
+            self.bond_notices(members)
+            self.section_notices(members)
+            self.x("DELETE FROM notifications WHERE at<?", ts() - 30 * DAY)
 
     # ---------- الأفعال ----------
     def act(self, me, members, name, d):
@@ -148,13 +168,13 @@ class FamilyData:
             raise ApiError("طلب مش معروف", 404)
         need = ACTIONS[name]
         lv = self.levels(me["id"])
-        if need and lv[need[0]] < need[1]:
+        if need and lv.get(need[0], 0) < need[1]:
             raise ApiError("مالكش صلاحية تعدّل هنا. كلم مسؤول العيلة", 403)
         with self.db:
             return getattr(self, "do_" + name)(me, d, lv, members) or {}
 
     def do_cash_take(self, u, d, lv, members):
-        self.x("INSERT INTO cash(user,amount,at) VALUES(?,?,?)", u["id"], number(d, "amount"), int(time.time()))
+        self.x("INSERT INTO cash(user,amount,at) VALUES(?,?,?)", u["id"], number(d, "amount"), ts())
 
     def do_cash_undo(self, u, d, lv, members):
         self.x("DELETE FROM cash WHERE id=(SELECT id FROM cash ORDER BY at DESC, id DESC LIMIT 1)")
@@ -163,11 +183,11 @@ class FamilyData:
         days = integer(d, "days")
         if not 0 <= days <= 366:
             raise ApiError("عدد الأيام من 0 لـ 366")
-        self.x("INSERT OR REPLACE INTO settings VALUES('cycle_days',?)", str(days))
+        self.put("cycle_days", days)
 
     def add_expense(self, uid, personal, amount, category, note):
         self.x("INSERT INTO expenses(user,personal,amount,category,note,at) VALUES(?,?,?,?,?,?)",
-               uid, int(personal), amount, category, note, int(time.time()))
+               uid, int(personal), amount, category, note, ts())
 
     def do_expense_add(self, u, d, lv, members):
         self.add_expense(u["id"], False, number(d, "amount"), text(d, "category", 40), text(d, "note", required=False))
@@ -188,7 +208,7 @@ class FamilyData:
         rows = d.get("items")
         if not isinstance(rows, list) or not 0 < len(rows) <= 60 or not all(isinstance(r, dict) for r in rows):
             raise ApiError("مفيش حاجات تتضاف")
-        total, names, now = 0, [], int(time.time())
+        total, names, now = 0, [], ts()
         for r in rows:
             name, unit, qty = text(r, "name", 60), text(r, "unit", 20), number(r, "qty")
             place = r.get("place") if r.get("place") in PLACES else place_for(name)
@@ -245,12 +265,16 @@ class FamilyData:
             if not 1 <= day <= 7:
                 raise ApiError("ميعاد الحصة مش صحيح")
             slots.append({"day": day, "time": t})
-        vals = (text(d, "name", 80), json.dumps(slots), number(d, "fee", zero=True), max(1, int(number(d, "every_days"))),
-                date(d.get("due")), text(d, "notes", 1000, required=False))
-        if d.get("id"):
-            self.x("UPDATE students SET name=?,slots=?,fee=?,every_days=?,due=?,notes=? WHERE id=?", *vals, integer(d, "id"))
+        due, sid = date(d.get("due")), integer(d, "id") if d.get("id") else None
+        old = self.q("SELECT due,anchor FROM students WHERE id=?", sid)
+        # تعديل الاسم مايغيرش يوم الدفع الأصلي
+        anchor = old[0]["anchor"] if old and old[0]["due"] == due else int(due[8:])
+        vals = (text(d, "name", 80), json.dumps(slots), number(d, "fee", zero=True), integer(d, "every_days", 1, 3660),
+                due, anchor, text(d, "notes", 1000, required=False))
+        if sid:
+            self.x("UPDATE students SET name=?,slots=?,fee=?,every_days=?,due=?,anchor=?,notes=? WHERE id=?", *vals, sid)
         else:
-            self.x("INSERT INTO students(name,slots,fee,every_days,due,notes) VALUES(?,?,?,?,?,?)", *vals)
+            self.x("INSERT INTO students(name,slots,fee,every_days,due,anchor,notes) VALUES(?,?,?,?,?,?,?)", *vals)
 
     def do_student_delete(self, u, d, lv, members):
         self.x("DELETE FROM payments WHERE student=?", integer(d, "id"))
@@ -260,14 +284,9 @@ class FamilyData:
         st = self.q("SELECT * FROM students WHERE id=?", integer(d, "id"))
         if not st:
             raise ApiError("الاسم ده مش موجود", 404)
-        st, due = st[0], dt.date.fromisoformat(st[0]["due"])
-        if st["every_days"] == 30:  # شهري: نفس اليوم من الشهر اللي بعده
-            y, m = due.year + due.month // 12, due.month % 12 + 1
-            last = (dt.date(y + m // 12, m % 12 + 1, 1) - dt.timedelta(1)).day
-            new = dt.date(y, m, min(due.day, last))
-        else:
-            new = due + dt.timedelta(st["every_days"])
-        self.x("INSERT INTO payments(student,amount,at,prev_due) VALUES(?,?,?,?)", st["id"], st["fee"], int(time.time()), st["due"])
+        st = st[0]
+        new = advance(dt.date.fromisoformat(st["due"]), st["every_days"], st["anchor"])
+        self.x("INSERT INTO payments(student,amount,at,prev_due) VALUES(?,?,?,?)", st["id"], st["fee"], ts(), st["due"])
         self.x("UPDATE students SET due=? WHERE id=?", new.isoformat(), st["id"])
 
     def do_student_unpay(self, u, d, lv, members):
@@ -288,7 +307,7 @@ class FamilyData:
         if target and target not in [m["id"] for m in members]:
             raise ApiError("العضو ده مش في العيلة", 404)
         body = text(d, "text", 500)
-        self.x("INSERT INTO posts(sender,target,kind,text,at) VALUES(?,?,?,?,?)", u["id"], target, kind, body, int(time.time()))
+        self.x("INSERT INTO posts(sender,target,kind,text,at) VALUES(?,?,?,?,?)", u["id"], target, kind, body, ts())
         self.notify(members, u["id"], target, titles[kind], body)
 
     def visible_post(self, u, pid):
@@ -319,7 +338,7 @@ class FamilyData:
     def do_shop_add(self, u, d, lv, members):
         name = text(d, "name", 80)
         if not any(key(s["name"]) == key(name) for s in self.q("SELECT name FROM shopping WHERE done=0")):
-            self.x("INSERT INTO shopping(name,user,at) VALUES(?,?,?)", name, u["id"], int(time.time()))
+            self.x("INSERT INTO shopping(name,user,at) VALUES(?,?,?)", name, u["id"], ts())
 
     def do_shop_toggle(self, u, d, lv, members):
         self.x("UPDATE shopping SET done=1-done WHERE id=?", integer(d, "id"))

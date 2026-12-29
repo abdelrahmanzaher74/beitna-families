@@ -1,5 +1,8 @@
-"""أدوات مشتركة: الأخطاء والتحقق من المدخلات."""
+"""أدوات مشتركة: الأخطاء والوقت والتحقق من المدخلات."""
+import calendar
 import datetime as dt
+
+DAY = 86400
 
 
 class ApiError(Exception):
@@ -8,6 +11,46 @@ class ApiError(Exception):
         self.code = code
 
 
+# ---------- الوقت: كله بيعدي من now() عشان الاختبارات تقدر تتحكم فيه ----------
+def now():
+    return dt.datetime.now()
+
+
+def today():
+    return now().date()
+
+
+def ts():
+    return int(now().timestamp())
+
+
+def midnight(d):
+    return int(dt.datetime.combine(d, dt.time()).timestamp())
+
+
+def week_start(d):
+    """الأسبوع بيبدأ السبت"""
+    return d - dt.timedelta((d.weekday() - 5) % 7)
+
+
+def day_in(year, month, day):
+    """31 في شهر 30 يوم يبقى آخر يوم، و29 فبراير كذلك"""
+    return dt.date(year, month, min(day, calendar.monthrange(year, month)[1]))
+
+
+def advance(due, every, anchor=None):
+    """الميعاد اللي بعده. 30 يعني نفس اليوم من الشهر الجاي، و365 نفس اليوم من السنة الجاية.
+
+    anchor هو اليوم الأصلي: اشتراك يوم 31 يرجع 31 بعد فبراير، مش يفضل 28.
+    """
+    if every == 30:
+        return day_in(due.year + due.month // 12, due.month % 12 + 1, anchor or due.day)
+    if every == 365:
+        return day_in(due.year + 1, due.month, anchor or due.day)
+    return due + dt.timedelta(every)
+
+
+# ---------- المدخلات ----------
 def text(d, k, limit=300, required=True):
     v = str(d.get(k) or "").strip()[:limit]
     if required and not v:
@@ -18,25 +61,35 @@ def text(d, k, limit=300, required=True):
 def number(d, k, zero=False):
     try:
         v = float(d.get(k))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ApiError("اكتب رقم صحيح")
     if not (0 <= v < 1e8) or (v == 0 and not zero):
         raise ApiError("اكتب رقم صحيح")
     return v
 
 
-def integer(d, k):
+def integer(d, k, low=-2**53, high=2**53):
     try:
         v = int(d.get(k))
     except (TypeError, ValueError, OverflowError):
         raise ApiError("طلب مش صحيح")
-    if abs(v) > 2**53:
-        raise ApiError("طلب مش صحيح")
+    if not low <= v <= high:
+        raise ApiError("رقم برا الحدود")
     return v
 
 
 def date(s):
     try:
-        return dt.date.fromisoformat(str(s)).isoformat()
+        v = dt.date.fromisoformat(str(s))
     except ValueError:
         raise ApiError("التاريخ مش صحيح")
+    if not 1900 <= v.year <= 2100:
+        raise ApiError("التاريخ مش صحيح")
+    return v.isoformat()
+
+
+def choice(d, k, options):
+    v = d.get(k)
+    if not isinstance(v, str) or v not in options:
+        raise ApiError("اختيار مش معروف")
+    return v

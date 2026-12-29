@@ -10,10 +10,9 @@ import threading
 import time
 from pathlib import Path
 
-from common import ApiError, integer, text
-from family import DEFAULTS, EDIT, SECTIONS, FamilyData
+from common import DAY, ApiError, integer, text, ts
+from family import FamilyData
 
-DAY = 86400
 SCRYPT = {"n": 2**14, "r": 8, "p": 5}
 SESSION_DAYS = 120
 INVITE_DAYS = 7
@@ -81,8 +80,8 @@ class App:
         self.lock = threading.RLock()
         self.limit = Limiter()
         self.open = collections.OrderedDict()
-        with self.db:
-            self.db.executescript(SCHEMA)
+        self.seen = collections.OrderedDict()  # آخر رد اتبعت لكل عضو
+        self.db.executescript("BEGIN;" + SCHEMA + "COMMIT;")
 
     def close(self):
         for f in self.open.values():
@@ -129,7 +128,7 @@ class App:
         self.x("INSERT INTO sessions VALUES(?,?,?)", digest(token), uid, int(time.time()))
         return token
 
-    def add_user(self, fid, username, name, role, salt, pw, levels):
+    def add_user(self, fid, username, name, role, salt, pw, levels=None):
         try:
             uid = self.x("INSERT INTO users(family,username,name,role,salt,pw,at) VALUES(?,?,?,?,?,?,?)",
                          fid, username, name, role, salt, pw, int(time.time())).lastrowid
@@ -137,21 +136,26 @@ class App:
             raise ApiError("اسم المستخدم ده محجوز. جرب اسم تاني", 409)
         fam = self.data(fid)
         with fam.db:
-            fam.set_levels(uid, levels)
+            base = fam.default_levels(role)
+            fam.set_levels(uid, base | {k: v for k, v in (levels or {}).items() if k in base})
         return uid
 
     def signup(self, d, ip):
         self.limit.hit("signup:" + ip, 10, 3600)
         if self.beta_code and not hmac.compare_digest(code_digest(d.get("beta")), code_digest(self.beta_code)):
             raise ApiError("كود التجربة مش صحيح", 403)
-        family, name = text(d, "family", 40), text(d, "name", 30)
+        family, name, wanted = text(d, "family", 40), text(d, "name", 30), d.get("sections")
         username, pw = self.credentials(d)
         salt = secrets.token_hex(16)
         h, fid, recovery = hash_pw(pw, salt), secrets.token_hex(12), new_code(4)
         try:
             with self.lock, self.db:
                 self.x("INSERT INTO families VALUES(?,?,?)", fid, family, int(time.time()))
-                uid = self.add_user(fid, username, name, "owner", salt, h, DEFAULTS["owner"])
+                uid = self.add_user(fid, username, name, "owner", salt, h)
+                if isinstance(wanted, list):
+                    fam = self.data(fid)
+                    with fam.db:
+                        fam.choose_sections(wanted)
                 self.x("INSERT INTO recovery VALUES(?,?)", uid, code_digest(recovery))
                 return {"token": self.session(uid), "recovery": recovery}
         except ApiError:
@@ -253,7 +257,8 @@ class App:
 
     def state(self, u):
         fam, members = self.data(u["family"]), self.members(u["family"])
-        s = fam.state(u["id"])
+        fam.tick(members)
+        s = fam.state(u["id"], members)
         manager = u["role"] != "member"
         s["me"] = {k: u[k] for k in ("id", "name", "role", "username")}
         if u["role"] == "owner":
@@ -264,10 +269,38 @@ class App:
         if manager:
             s["invites"] = self.q("SELECT id,label,role,expires FROM invites WHERE family=? AND expires>? ORDER BY id DESC",
                                   u["family"], int(time.time()))
+            s["manage"] = [{k: x[k] for k in ("id", "template", "title", "icon", "enabled")} for x in fam.sections()]
+        # بصمة: التطبيق بيبعتها المرة الجاية، ولو مفيش جديد السيرفر بيرد بكلمة واحدة بدل كل البيانات
+        s["tag"] = digest(json.dumps(s, sort_keys=True))[:16]
+        self.seen[u["id"]] = self.version(fam), s["tag"]
+        self.seen.move_to_end(u["id"])
+        while len(self.seen) > 5000:
+            self.seen.popitem(last=False)
         return s
 
-    def notifications(self, u, after):
-        return self.data(u["family"]).notifications(u["id"], after)
+    def version(self, fam):
+        # كل 5 دقايق نحسب من الأول، عشان الحاجات اللي بتتغير بالوقت لوحده زي لمّة ميعادها عدى
+        return *fam.version(), self.db.total_changes, self.db.execute("PRAGMA data_version").fetchone()[0], ts() // 300
+
+    def get(self, token, name, args):
+        """طلبات القراية"""
+        u = self.user(token)
+        fam = self.data(u["family"])
+        if name == "state":
+            # أغلب الطلبات «فيه جديد؟» والرد لأ، فمانبنيش كل البيانات عشان نقول لأ
+            if args.get("have") and self.seen.get(u["id"]) == (self.version(fam), args["have"]):
+                return {"same": True}
+            s = self.state(u)
+            return {"same": True} if args.get("have") == s["tag"] else s
+        if name == "notifications":
+            fam.tick(self.members(u["family"]))
+            return fam.notifications(u["id"], integer(args, "after") if args.get("after") else 0)
+        if name == "memories":  # الأقدم من آخر واحدة ظاهرة
+            day, mid = text(args, "day", 10), integer(args, "id")
+            return {"memories": fam.memories("day<? OR (day=? AND id<?)", day, day, mid)}
+        if name == "photo":
+            return fam.photo(integer(args, "id"))
+        raise ApiError("طلب مش معروف", 404)
 
     MANAGE = {"family_rename", "invite_create", "invite_cancel", "member_levels", "member_role", "member_reset",
               "member_remove", "transfer", "password_change", "recovery_new", "account_delete", "family_delete", "logout", "rename_me"}
@@ -317,9 +350,10 @@ class App:
     def clean_levels(self, u, raw, base, current=None):
         """محدش يدي صلاحية أعلى من اللي معاه"""
         raw = raw if isinstance(raw, dict) else {}
-        mine, out = self.data(u["family"]).levels(u["id"]), dict(base)
+        fam = self.data(u["family"])
+        mine, titles, out = fam.levels(u["id"]), {s["id"]: s["title"] for s in fam.sections()}, dict(base)
         for k, v in raw.items():
-            if k not in SECTIONS or v not in (0, 1, 2) or isinstance(v, bool):
+            if k not in titles or type(v) is not int or v not in (0, 1, 2):
                 raise ApiError("صلاحية مش معروفة")
             out[k] = v
         if u["role"] != "owner":
@@ -327,7 +361,7 @@ class App:
                 had = (current or {}).get(k, 0)
                 if v > mine[k] and v > had:
                     if k in raw:
-                        raise ApiError(f"ماتقدرش تدي صلاحية على {SECTIONS[k]} أعلى من اللي معاك", 403)
+                        raise ApiError(f"ماتقدرش تدي صلاحية على {titles[k]} أعلى من اللي معاك", 403)
                     out[k] = mine[k]
         return out
 
@@ -349,7 +383,7 @@ class App:
         pending = self.q("SELECT COUNT(*) n FROM invites WHERE family=? AND expires>?", u["family"], now)[0]["n"]
         if pending + len(self.members(u["family"])) >= MAX_MEMBERS:
             raise ApiError("العيلة وصلت لأقصى عدد أعضاء ودعوات")
-        levels, code = self.clean_levels(u, d.get("levels"), DEFAULTS[role]), new_code(3)
+        levels, code = self.clean_levels(u, d.get("levels"), self.data(u["family"]).default_levels(role)), new_code(3)
         self.x("DELETE FROM invites WHERE expires<=?", now)
         self.x("INSERT INTO invites(code,family,label,role,levels,by,expires) VALUES(?,?,?,?,?,?,?)", code_digest(code),
                u["family"], text(d, "label", 30), role, json.dumps(levels), u["id"], now + INVITE_DAYS * DAY)

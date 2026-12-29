@@ -1,4 +1,5 @@
 """يفهم جملة زي: جبت 2 كيلو طماطم ب 40 وفرختين ولبن"""
+import functools
 import re
 
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789.")
@@ -34,6 +35,7 @@ def norm(s):
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
+@functools.lru_cache(8192)
 def key(name):
     """مفتاح المقارنة: 'الفرخة' و'فراخ' حاجة واحدة"""
     words = []

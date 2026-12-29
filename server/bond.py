@@ -1,0 +1,426 @@
+"""كل اللي بيقرّب العيلة من بعض. متاح لكل الأعضاء من غير صلاحيات.
+
+الفكرة: كل حاجة حلوة العيلة بتعملها سوا بتكبّر شجرة الأسبوع. الشجرة بتاعة العيلة كلها،
+ومفيش أي مكان بيقارن فرد بفرد.
+"""
+import base64
+import binascii
+import datetime as dt
+
+from common import ApiError, choice, date, day_in, integer, midnight, now, text, today, ts, week_start
+from ideas import CHALLENGES, QUESTIONS
+
+BOND_ACTIONS = dict.fromkeys((
+    "answer", "question_ask", "gather_set", "gather_config", "plan_add", "plan_vote", "plan_delete",
+    "occasion_save", "occasion_delete", "relative_save", "relative_delete", "call_add", "call_undo",
+    "thanks_add", "thanks_delete", "memory_add", "memory_delete", "heart", "challenge_toggle", "prefs_set"))
+
+BOND_SCHEMA = """
+CREATE TABLE IF NOT EXISTS questions(day TEXT PRIMARY KEY, text TEXT, by INTEGER);
+CREATE TABLE IF NOT EXISTS asked(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT, by INTEGER);
+CREATE TABLE IF NOT EXISTS answers(day TEXT, user INTEGER, text TEXT, at INTEGER, PRIMARY KEY(day, user));
+CREATE TABLE IF NOT EXISTS gather(day TEXT, user INTEGER, status TEXT, PRIMARY KEY(day, user));
+CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY AUTOINCREMENT, by INTEGER, title TEXT, place TEXT, note TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS votes(plan INTEGER, user INTEGER, vote TEXT, PRIMARY KEY(plan, user));
+CREATE TABLE IF NOT EXISTS occasions(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, kind TEXT, month INTEGER, day INTEGER, year INTEGER, person INTEGER, by INTEGER);
+CREATE TABLE IF NOT EXISTS relatives(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, phone TEXT, every_days INTEGER, since TEXT, by INTEGER);
+CREATE TABLE IF NOT EXISTS calls(id INTEGER PRIMARY KEY AUTOINCREMENT, relative INTEGER, user INTEGER, note TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS thanks(id INTEGER PRIMARY KEY AUTOINCREMENT, sender INTEGER, target INTEGER, text TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY AUTOINCREMENT, by INTEGER, text TEXT, day TEXT, photo INTEGER, at INTEGER);
+CREATE TABLE IF NOT EXISTS photos(memory INTEGER PRIMARY KEY, data BLOB);
+CREATE TABLE IF NOT EXISTS hearts(memory INTEGER, user INTEGER, PRIMARY KEY(memory, user));
+CREATE TABLE IF NOT EXISTS challenges(week TEXT, user INTEGER, at INTEGER, PRIMARY KEY(week, user));
+CREATE TABLE IF NOT EXISTS prefs(user INTEGER PRIMARY KEY, daily INTEGER);
+"""
+
+GATHER = {"yes", "late", "no"}
+VOTES = {"yes": "جاي", "maybe": "يمكن", "no": "مش هقدر"}
+OCCASIONS = {"birthday": "عيد ميلاد", "anniversary": "عيد جواز", "other": "مناسبة"}
+
+# كل حاجة بتزوّد الشجرة كام، وأقصى عدد يتحسب في الأسبوع
+WEIGHTS = {"meals": (3, 7), "answers": (2, 7), "plans": (4, 3), "calls": (2, 6), "memories": (1, 5), "thanks": (1, 6), "challenge": (3, 1)}
+STAGES = (1, 6, 14, 26, 40)
+
+MAX_PHOTO = 350_000
+MAX_PHOTOS = 30_000_000
+
+
+def clean_jpeg(b):
+    """يشيل بيانات المكان والموبايل المستخبية في الصورة. بيرفض أي ملف مش JPEG سليم."""
+    bad = ApiError("الصورة دي مش مدعومة")
+    if b[:2] != b"\xff\xd8":
+        raise bad
+    out, i, scan = bytearray(b"\xff\xd8"), 2, False
+    while True:
+        j = b.find(b"\xff", i)
+        if j < 0 or j + 1 >= len(b) or (not scan and j != i):
+            raise bad
+        m = b[j + 1]
+        if m == 0xFF:  # حشو
+            out += b[i:j] if scan else b""
+            i = j + 1
+            continue
+        if scan and (m == 0 or 0xD0 <= m <= 0xD7):  # جزء من بيانات الصورة نفسها
+            out += b[i:j + 2]
+            i = j + 2
+            continue
+        out += b[i:j]
+        if m == 0xD9:  # النهاية: أي حاجة متلزقة بعدها مش بتتاخد
+            return bytes(out + b"\xff\xd9") if scan else _raise(bad)
+        n = int.from_bytes(b[j + 2:j + 4], "big")
+        if n < 2 or j + 2 + n > len(b):
+            raise bad
+        # APP0 وAPP14 محتاجينهم للألوان. باقي APP والتعليقات بيشيلوا مكان ونوع الموبايل
+        if not (0xE1 <= m <= 0xED or m in (0xEF, 0xFE)):
+            out += b[j:j + 2 + n]
+        i = j + 2 + n
+        scan = m == 0xDA or scan
+
+
+def _raise(e):
+    raise e
+
+
+def next_date(month, day, start):
+    for y in (start.year, start.year + 1):
+        d = day_in(y, month, day)
+        if d >= start:
+            return d
+
+
+class Bond:
+    # ---------- سؤال اليوم ----------
+    def question(self, day):
+        """نفس السؤال لكل العيلة. اللي العيلة كتبته بييجي قبل اللي من البنك."""
+        d = day.isoformat()
+        got = self.q("SELECT * FROM questions WHERE day=?", d)
+        if not got:
+            mine = self.q("SELECT * FROM asked ORDER BY id LIMIT 1")
+            if mine:
+                self.x("DELETE FROM asked WHERE id=?", mine[0]["id"])
+                txt, by = mine[0]["text"], mine[0]["by"]
+            else:
+                used = self.q("SELECT COUNT(*) n FROM questions WHERE by IS NULL")[0]["n"]
+                txt, by = QUESTIONS[used % len(QUESTIONS)], None
+            self.x("INSERT INTO questions VALUES(?,?,?)", d, txt, by)
+            got = self.q("SELECT * FROM questions WHERE day=?", d)
+        return got[0]
+
+    def streak(self, t):
+        """كام يوم ورا بعض اتنين على الأقل جاوبوا. النهاردة لسه مخلصش فمابيكسرهاش."""
+        days = {r["day"] for r in self.q("SELECT day FROM answers GROUP BY day HAVING COUNT(*)>1")}
+        d, n = t if t.isoformat() in days else t - dt.timedelta(1), 0
+        while d.isoformat() in days:
+            n, d = n + 1, d - dt.timedelta(1)
+        return n
+
+    def do_answer(self, u, d, lv, members):
+        day = today()
+        self.question(day)
+        before = self.q("SELECT user FROM answers WHERE day=?", day.isoformat())
+        self.x("INSERT OR REPLACE INTO answers VALUES(?,?,?,?)", day.isoformat(), u["id"], text(d, "text", 500), ts())
+        have = {r["user"] for r in before}
+        if u["id"] not in have and len(members) > 1 and have | {u["id"]} >= {m["id"] for m in members}:
+            self.notify(members, u["id"], None, "كلكم جاوبتوا 🎉", "افتح وشوف العيلة قالت إيه في سؤال النهاردة")
+
+    def do_question_ask(self, u, d, lv, members):
+        if self.q("SELECT COUNT(*) n FROM asked")[0]["n"] >= 14:
+            raise ApiError("فيه أسئلة كتير مستنية دورها. جرب بعد كام يوم")
+        self.x("INSERT INTO asked(text,by) VALUES(?,?)", text(d, "text", 200), u["id"])
+
+    # ---------- لمّة الأكل ----------
+    def do_gather_set(self, u, d, lv, members):
+        day = today().isoformat()
+        if not d.get("status"):
+            self.x("DELETE FROM gather WHERE day=? AND user=?", day, u["id"])
+            return
+        self.x("INSERT OR REPLACE INTO gather VALUES(?,?,?)", day, u["id"], choice(d, "status", GATHER))
+        yes = self.q("SELECT COUNT(*) n FROM gather WHERE day=? AND status='yes'", day)[0]["n"]
+        if len(members) > 1 and yes == len(members) and self.get("full_table") != day:
+            self.put("full_table", day)
+            self.notify(members, u["id"], None, "كلكم جايين 🎉", f"العيلة كلها على {self.get('meal', 'الغدا')} النهاردة")
+
+    def do_gather_config(self, u, d, lv, members):
+        self.need_manager(u)
+        self.put("meal", text(d, "meal", 20))
+        self.put("goal", integer(d, "goal", 1, 7))
+
+    # ---------- لمّات وخروجات ----------
+    def do_plan_add(self, u, d, lv, members):
+        when = integer(d, "at")
+        if not ts() - 3600 <= when <= ts() + 2 * 366 * 86400:
+            raise ApiError("اختار ميعاد جاي")
+        title = text(d, "title", 80)
+        pid = self.x("INSERT INTO plans(by,title,place,note,at) VALUES(?,?,?,?,?)", u["id"], title,
+                     text(d, "place", 80, False), text(d, "note", 300, False), when).lastrowid
+        self.x("INSERT INTO votes VALUES(?,?,'yes')", pid, u["id"])
+        self.notify(members, u["id"], None, f"{u['name']} عايز يلمّ العيلة 🎈", title)
+
+    def plan(self, d):
+        p = self.q("SELECT * FROM plans WHERE id=?", integer(d, "id"))
+        if not p:
+            raise ApiError("اللمّة دي اتلغت", 404)
+        return p[0]
+
+    def do_plan_vote(self, u, d, lv, members):
+        p, v = self.plan(d), choice(d, "vote", VOTES)
+        old = self.q("SELECT vote FROM votes WHERE plan=? AND user=?", p["id"], u["id"])
+        self.x("INSERT OR REPLACE INTO votes VALUES(?,?,?)", p["id"], u["id"], v)
+        if p["by"] != u["id"] and (not old or old[0]["vote"] != v):
+            self.notify(members, u["id"], p["by"], f"{u['name']}: {VOTES[v]}", p["title"])
+
+    def do_plan_delete(self, u, d, lv, members):
+        p = self.plan(d)
+        self.need_author(u, p["by"])
+        self.x("DELETE FROM plans WHERE id=?", p["id"])
+        self.x("DELETE FROM votes WHERE plan=?", p["id"])
+        if p["at"] > ts():
+            self.notify(members, u["id"], None, "لمّة اتلغت", p["title"])
+
+    # ---------- مناسبات ----------
+    def do_occasion_save(self, u, d, lv, members):
+        month, day = integer(d, "month", 1, 12), integer(d, "day", 1, 31)
+        if day_in(2024, month, day).day != day:  # 2024 كبيسة، فـ29 فبراير مقبول
+            raise ApiError("اليوم ده مش موجود في الشهر")
+        year = integer(d, "year", 1900, today().year) if d.get("year") else None
+        person = integer(d, "person") if d.get("person") else None
+        if person and person not in [m["id"] for m in members]:
+            raise ApiError("العضو ده مش في العيلة", 404)
+        vals = (text(d, "name", 60), choice(d, "kind", OCCASIONS), month, day, year, person)
+        if d.get("id"):
+            self.x("UPDATE occasions SET name=?,kind=?,month=?,day=?,year=?,person=? WHERE id=?", *vals, integer(d, "id"))
+        else:
+            self.limit_rows("occasions", 200)
+            self.x("INSERT INTO occasions(name,kind,month,day,year,person,by) VALUES(?,?,?,?,?,?,?)", *vals, u["id"])
+
+    def do_occasion_delete(self, u, d, lv, members):
+        self.delete_own(u, "occasions", integer(d, "id"))
+
+    # ---------- صلة الرحم ----------
+    def do_relative_save(self, u, d, lv, members):
+        phone = "".join(c for c in text(d, "phone", 30, False) if c in "+0123456789")
+        vals = (text(d, "name", 60), phone, integer(d, "every_days", 1, 366))
+        if d.get("id"):
+            self.x("UPDATE relatives SET name=?,phone=?,every_days=? WHERE id=?", *vals, integer(d, "id"))
+        else:
+            self.limit_rows("relatives", 100)
+            self.x("INSERT INTO relatives(name,phone,every_days,since,by) VALUES(?,?,?,?,?)", *vals, today().isoformat(), u["id"])
+
+    def do_relative_delete(self, u, d, lv, members):
+        rid = integer(d, "id")
+        self.delete_own(u, "relatives", rid)
+        self.x("DELETE FROM calls WHERE relative=?", rid)
+
+    def do_call_add(self, u, d, lv, members):
+        r = self.q("SELECT * FROM relatives WHERE id=?", integer(d, "id"))
+        if not r:
+            raise ApiError("الاسم ده مش موجود", 404)
+        note = text(d, "note", 200, False)
+        self.x("INSERT INTO calls(relative,user,note,at) VALUES(?,?,?,?)", r[0]["id"], u["id"], note, ts())
+        self.notify(members, u["id"], None, f"{u['name']} كلم {r[0]['name']} 📞", note or "اتطمن عليه")
+
+    def do_call_undo(self, u, d, lv, members):
+        self.x("DELETE FROM calls WHERE id=(SELECT id FROM calls WHERE relative=? AND user=? AND at>=? ORDER BY id DESC LIMIT 1)",
+               integer(d, "id"), u["id"], midnight(today()))
+
+    def relatives_state(self, t):
+        out = self.q("SELECT * FROM relatives")
+        for r in out:
+            r["calls"] = self.q("SELECT user,note,at FROM calls WHERE relative=? ORDER BY id DESC LIMIT 5", r["id"])
+            last = dt.date.fromtimestamp(r["calls"][0]["at"]) if r["calls"] else dt.date.fromisoformat(r["since"])
+            r["left"] = (last + dt.timedelta(r["every_days"]) - t).days
+        return sorted(out, key=lambda r: (r["left"], r["name"]))
+
+    # ---------- شكرًا ----------
+    def do_thanks_add(self, u, d, lv, members):
+        to = integer(d, "target")
+        if to == u["id"] or to not in [m["id"] for m in members]:
+            raise ApiError("اختار حد من العيلة")
+        body = text(d, "text", 200)
+        self.x("INSERT INTO thanks(sender,target,text,at) VALUES(?,?,?,?)", u["id"], to, body, ts())
+        self.notify(members, u["id"], to, f"{u['name']} بيشكرك 💛", body)
+
+    def do_thanks_delete(self, u, d, lv, members):
+        self.x("DELETE FROM thanks WHERE id=? AND sender=?", integer(d, "id"), u["id"])
+
+    # ---------- ذكريات ----------
+    def do_memory_add(self, u, d, lv, members):
+        photo = None
+        if d.get("photo"):
+            try:
+                raw = base64.b64decode(str(d["photo"]), validate=True)
+            except (binascii.Error, ValueError):
+                raise ApiError("الصورة دي مش مدعومة")
+            photo = clean_jpeg(raw)
+            if len(photo) > MAX_PHOTO:
+                raise ApiError("الصورة كبيرة")
+            if self.q("SELECT COALESCE(SUM(LENGTH(data)),0) n FROM photos")[0]["n"] + len(photo) > MAX_PHOTOS:
+                raise ApiError("مساحة صور العيلة خلصت. امسح صور قديمة")
+        body = text(d, "text", 500, required=not photo)
+        day = date(d.get("day") or today())
+        if day > today().isoformat():
+            raise ApiError("الذكرى لازم تبقى حصلت")
+        self.limit_rows("memories", 5000)
+        mid = self.x("INSERT INTO memories(by,text,day,photo,at) VALUES(?,?,?,?,?)", u["id"], body, day, int(bool(photo)), ts()).lastrowid
+        if photo:
+            self.x("INSERT INTO photos VALUES(?,?)", mid, photo)
+        self.notify(members, u["id"], None, f"ذكرى جديدة من {u['name']} 📷", body or "صورة")
+
+    def do_memory_delete(self, u, d, lv, members):
+        mid = integer(d, "id")
+        self.delete_own(u, "memories", mid)
+        self.x("DELETE FROM photos WHERE memory=?", mid)
+        self.x("DELETE FROM hearts WHERE memory=?", mid)
+
+    def do_heart(self, u, d, lv, members):
+        mid = integer(d, "id")
+        if self.x("DELETE FROM hearts WHERE memory=? AND user=?", mid, u["id"]).rowcount:
+            return
+        if not self.q("SELECT 1 FROM memories WHERE id=?", mid):
+            raise ApiError("الذكرى دي اتمسحت", 404)
+        self.x("INSERT INTO hearts VALUES(?,?)", mid, u["id"])
+
+    def memories(self, where="1", *a, limit=40):
+        out = self.q(f"SELECT * FROM memories WHERE {where} ORDER BY day DESC, id DESC LIMIT {int(limit)}", *a)
+        for m in out:
+            m["hearts"] = [h["user"] for h in self.q("SELECT user FROM hearts WHERE memory=? ORDER BY user", m["id"])]
+        return out
+
+    def photo(self, mid):
+        r = self.q("SELECT data FROM photos WHERE memory=?", mid)
+        if not r:
+            raise ApiError("الصورة مش موجودة", 404)
+        return r[0]["data"]
+
+    # ---------- تحدي الأسبوع ----------
+    def challenge(self, week):
+        return CHALLENGES[(week - dt.date(2026, 1, 3)).days // 7 % len(CHALLENGES)]
+
+    def do_challenge_toggle(self, u, d, lv, members):
+        w = week_start(today()).isoformat()
+        if not self.x("DELETE FROM challenges WHERE week=? AND user=?", w, u["id"]).rowcount:
+            self.x("INSERT INTO challenges VALUES(?,?,?)", w, u["id"], ts())
+
+    def do_prefs_set(self, u, d, lv, members):
+        self.x("INSERT OR REPLACE INTO prefs VALUES(?,?)", u["id"], int(bool(d.get("daily"))))
+
+    def daily_on(self, uid):
+        r = self.q("SELECT daily FROM prefs WHERE user=?", uid)
+        return not r or bool(r[0]["daily"])
+
+    # ---------- شجرة الأسبوع ----------
+    def weeks(self, this, members, count=8):
+        """اللي العيلة عملته سوا كل أسبوع. بيتحسب من البيانات نفسها، فمفيش عداد يتلخبط."""
+        start = this - dt.timedelta(7 * (count - 1))
+        d0, t0, end = start.isoformat(), midnight(start), midnight(this + dt.timedelta(7))
+        enough = max(2, (len(members) + 1) // 2)  # نص العيلة على الأقل
+        found = {
+            "meals": self.q("SELECT day FROM gather WHERE status='yes' AND day>=? GROUP BY day HAVING COUNT(*)>=?", d0, enough),
+            "answers": self.q("SELECT day FROM answers WHERE day>=? GROUP BY day HAVING COUNT(*)>1", d0),
+            # لمّة حصلت فعلًا، واتنين على الأقل كانوا جايين
+            "plans": self.q("SELECT at FROM plans p WHERE at>=? AND at<=? AND (SELECT COUNT(*) FROM votes WHERE plan=p.id AND vote='yes')>1", t0, min(ts(), end)),
+            # نفس القريب في نفس اليوم مكالمة واحدة
+            "calls": self.q("SELECT MIN(at) at FROM calls WHERE at>=? GROUP BY relative, date(at,'unixepoch','localtime')", t0),
+            "memories": self.q("SELECT at FROM memories WHERE at>=?", t0),
+            "thanks": self.q("SELECT at FROM thanks WHERE at>=?", t0),
+            "challenge": self.q("SELECT week day FROM challenges WHERE week>=? GROUP BY week HAVING COUNT(*)>1", d0),
+        }
+        did = {this - dt.timedelta(7 * i): dict.fromkeys(WEIGHTS, 0) for i in range(count)}
+        for kind, rows in found.items():
+            for r in rows:
+                w = week_start(dt.date.fromisoformat(r["day"]) if "day" in r else dt.date.fromtimestamp(r["at"]))
+                if w in did:
+                    did[w][kind] += 1
+        out = []
+        for w, n in did.items():
+            drops = sum(each * min(n[k], top) for k, (each, top) in WEIGHTS.items())
+            out.append({"start": w.isoformat(), "did": n, "drops": drops, "stage": sum(drops >= x for x in STAGES)})
+        return out
+
+    # ---------- اللي بيتبعت للتطبيق ----------
+    def bond_state(self, uid, members):
+        t = today()
+        d = t.isoformat()
+        with self.db:
+            q = self.question(t)
+        answers = self.q("SELECT user,text FROM answers WHERE day=? ORDER BY at", d)
+        mine = any(a["user"] == uid for a in answers)
+        past = self.q("SELECT * FROM questions WHERE day<? AND day IN (SELECT day FROM answers) ORDER BY day DESC LIMIT 14", d)
+        for p in past:
+            p["answers"] = self.q("SELECT user,text FROM answers WHERE day=? ORDER BY at", p["day"])
+        plans = self.q("SELECT * FROM plans WHERE at>? ORDER BY at", ts() - 86400)
+        for p in plans:
+            p["votes"] = {str(v["user"]): v["vote"] for v in self.q("SELECT * FROM votes WHERE plan=?", p["id"])}
+        occasions = self.q("SELECT * FROM occasions")
+        for o in occasions:
+            nxt = next_date(o["month"], o["day"], t)
+            o["left"], o["age"] = (nxt - t).days, nxt.year - o["year"] if o["year"] else None
+        this = week_start(t)
+        first = min([r["d"] for r in self.q("SELECT MIN(day) d FROM questions")] + [d])
+        w = this.isoformat()
+        return {
+            # نص الإجابات مابيطلعش من السيرفر أصلًا قبل ما تجاوب
+            "question": {"day": d, "text": q["text"], "by": q["by"], "answered": [a["user"] for a in answers], "mine": mine,
+                         "answers": answers if mine else [], "streak": self.streak(t), "past": past},
+            "gather": {"meal": self.get("meal", "الغدا"), "goal": int(self.get("goal", 3)),
+                       "today": {str(g["user"]): g["status"] for g in self.q("SELECT * FROM gather WHERE day=?", d)}},
+            "plans": plans,
+            "occasions": sorted(occasions, key=lambda o: (o["left"], o["name"])),
+            "relatives": self.relatives_state(t),
+            "thanks": self.q("SELECT * FROM thanks ORDER BY id DESC LIMIT 30"),
+            "memories": self.memories(),
+            "on_this_day": self.memories("substr(day,6)=? AND day<?", d[5:], d, limit=5),
+            "challenge": {"text": self.challenge(this), "done": [c["user"] for c in self.q("SELECT user FROM challenges WHERE week=?", w)]},
+            "weeks": [x for x in self.weeks(this, members) if x["start"] == w or x["start"] >= week_start(dt.date.fromisoformat(first)).isoformat()],
+            "prefs": {"daily": self.daily_on(uid)},
+        }
+
+    def bond_notices(self, members):
+        """تنبيهات اليوم، بتتعمل مرة واحدة كل صبح"""
+        t = today()
+        self.question(t)
+        for m in members:
+            if self.daily_on(m["id"]):
+                self.notify([m], None, None, "سؤال النهاردة 💬", self.question(t)["text"])
+        for o in self.q("SELECT * FROM occasions"):
+            left = (next_date(o["month"], o["day"], t) - t).days
+            name = f"{OCCASIONS[o['kind']]} {o['name']}" if o["kind"] != "other" else o["name"]
+            if left == 0:
+                self.notify(members, None, None, f"النهاردة {name} 🎉", "كلمة حلوة منك هتفرق")
+            elif left in (1, 3):  # صاحب المناسبة مايوصلوش، عشان المفاجأة
+                self.notify([m for m in members if m["id"] != o["person"]], None, None,
+                            f"{name} {'بكرة' if left == 1 else 'بعد 3 أيام'} 🎁", "لسه فيه وقت لمفاجأة صغيرة")
+        for r in self.relatives_state(t):
+            if r["left"] <= 0 and r["left"] % 3 == 0:  # نفكّر كل 3 أيام، مش كل يوم
+                self.notify(members, None, None, f"{r['name']} وحشاه مكالمتكم 📞", "مين هيكلمه النهاردة؟")
+        a = midnight(t + dt.timedelta(1))
+        for p in self.q("SELECT * FROM plans WHERE at>=? AND at<?", a, a + 86400):
+            no = {v["user"] for v in self.q("SELECT user FROM votes WHERE plan=? AND vote='no'", p["id"])}
+            self.notify([m for m in members if m["id"] not in no], None, None, "بكرة لمّتنا 🎈", p["title"])
+
+    # ---------- مساعدات ----------
+    def need_manager(self, u):
+        if u["role"] not in ("owner", "admin"):
+            raise ApiError("ده لمسؤول العيلة بس", 403)
+
+    def need_author(self, u, by):
+        if by != u["id"] and u["role"] not in ("owner", "admin"):
+            raise ApiError("اللي ضافها أو مسؤول العيلة بس اللي يمسحها", 403)
+
+    def delete_own(self, u, table, rid):
+        r = self.q(f"SELECT by FROM {table} WHERE id=?", rid)
+        if not r:
+            raise ApiError("اتمسحت قبل كده", 404)
+        self.need_author(u, r[0]["by"])
+        self.x(f"DELETE FROM {table} WHERE id=?", rid)
+
+    def limit_rows(self, table, top):
+        if self.q(f"SELECT COUNT(*) n FROM {table}")[0]["n"] >= top:
+            raise ApiError("وصلتوا لأقصى عدد هنا. امسح حاجة قديمة الأول")
+
+    def forget_bond(self, uid):
+        """إجاباته واختياراته الشخصية تتمسح. الذكريات والمكالمات بتاعة العيلة تفضل."""
+        for t in ("answers", "gather", "votes", "hearts", "challenges", "prefs"):
+            self.x(f"DELETE FROM {t} WHERE user=?", uid)
+        self.x("UPDATE occasions SET person=NULL WHERE person=?", uid)
+        self.x("DELETE FROM thanks WHERE target=? OR sender=?", uid, uid)
