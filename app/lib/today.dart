@@ -58,7 +58,6 @@ class TodayPage extends StatelessWidget {
       if (asked.isNotEmpty) const Section('مطلوب منك'),
       for (final p in asked) _request(context, p),
       _MealCard(s, lunch),
-      MoodCard(s),
       QuestionCard(s),
       if (todo.isNotEmpty) const Section('ماتنسوش'),
       if (todo.isNotEmpty) Panel(child: Column(children: todo)),

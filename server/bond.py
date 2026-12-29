@@ -15,11 +15,11 @@ BOND_ACTIONS = dict.fromkeys((
     "answer", "question_ask", "gather_set", "gather_config", "plan_add", "plan_vote", "plan_delete",
     "occasion_save", "occasion_delete", "relative_save", "relative_delete", "call_add", "call_undo",
     "thanks_add", "thanks_delete", "memory_add", "memory_delete", "heart", "challenge_toggle", "prefs_set",
-    "mood_set", "quiet_start", "quiet_join", "quiet_stop", "capsule_add", "capsule_delete", "season_toggle"))
+    "quiet_start", "quiet_join", "quiet_stop", "capsule_add", "capsule_delete", "season_toggle"))
 
 BOND_SCHEMA = """
 CREATE TABLE IF NOT EXISTS questions(day TEXT PRIMARY KEY, text TEXT, by INTEGER, bank INTEGER DEFAULT 0);
-CREATE TABLE IF NOT EXISTS moods(day TEXT, user INTEGER, mood INTEGER, note TEXT, PRIMARY KEY(day, user));
+DROP TABLE IF EXISTS moods;
 CREATE TABLE IF NOT EXISTS quiet(id INTEGER PRIMARY KEY AUTOINCREMENT, by INTEGER, minutes INTEGER, at INTEGER, stopped INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS quiet_in(quiet INTEGER, user INTEGER, PRIMARY KEY(quiet, user));
 CREATE TABLE IF NOT EXISTS capsules(id INTEGER PRIMARY KEY AUTOINCREMENT, by INTEGER, text TEXT, open_on TEXT, at INTEGER);
@@ -351,19 +351,6 @@ class Bond:
             raise ApiError("الصورة مش موجودة", 404)
         return r[0]["data"]
 
-    # ---------- عاملين إيه النهاردة ----------
-    def do_mood_set(self, u, d, lv, members):
-        day, mood = today().isoformat(), integer(d, "mood", 0, 5)
-        if not mood:
-            self.x("DELETE FROM moods WHERE day=? AND user=?", day, u["id"])
-            return
-        note = text(d, "note", 140, False)
-        self.x("INSERT OR REPLACE INTO moods VALUES(?,?,?,?)", day, u["id"], mood, note)
-        # رقم 1 معناه «نفسي حد جنبي»، والتطبيق بيقول قبلها إن العيلة هيوصلها. مرة واحدة في اليوم
-        if mood == 1 and self.get(f"need{u['id']}") != day:
-            self.put(f"need{u['id']}", day)
-            self.notify(members, u["id"], None, f"{u['name']}: نفسي حد جنبي 💛", note or "كلمة منك هتفرق النهاردة", urgent=True)
-
     # ---------- ساعة من غير موبايلات ----------
     def quiet_now(self):
         r = self.q("SELECT * FROM quiet WHERE stopped=0 AND at+minutes*60>? ORDER BY id DESC LIMIT 1", ts())
@@ -496,7 +483,6 @@ class Bond:
                          "answers": answers if mine else [], "streak": self.streak(t), "past": past},
             "ramadan": self.ramadan(t),
             "books": self.books(),
-            "moods": {str(m["user"]): {"mood": m["mood"], "note": m["note"]} for m in self.q("SELECT * FROM moods WHERE day=?", d)},
             "quiet": self.quiet_state(),
             "capsules": self.capsules_state(t),
             "gather": {"meal": self.meal(), "usual": self.get("meal", "الغدا"), "goal": int(self.get("goal", 3)),
@@ -575,8 +561,7 @@ class Bond:
 
     def forget_bond(self, uid):
         """إجاباته واختياراته الشخصية تتمسح. الذكريات والمكالمات بتاعة العيلة تفضل."""
-        for t in ("answers", "gather", "votes", "hearts", "challenges", "prefs", "moods", "quiet_in"):
+        for t in ("answers", "gather", "votes", "hearts", "challenges", "prefs", "quiet_in"):
             self.x(f"DELETE FROM {t} WHERE user=?", uid)
         self.x("UPDATE occasions SET person=NULL WHERE person=?", uid)
         self.x("DELETE FROM thanks WHERE target=? OR sender=?", uid, uid)
-        self.x("DELETE FROM settings WHERE k=?", f"need{uid}")

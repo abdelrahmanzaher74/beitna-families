@@ -84,7 +84,7 @@ Future<void> fetchNotifications(SharedPreferences prefs) async {
 }
 
 Future<void> showNews(SharedPreferences prefs, List<Json> news) async {
-  // «نفسي حد جنبي» بس هي اللي بتعدّي من القعدة
+  // المهم بس هو اللي بيعدّي من القعدة
   if (news.isEmpty || (_quiet(prefs) && !news.any((n) => n['urgent'] == 1))) return;
   await prefs.setInt('last_notification', news.last['id'] as int);
   if (!_ready) return;

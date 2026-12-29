@@ -312,28 +312,6 @@ class SeasonTest(BondBase):
         self.assertEqual(self.state(self.a)["question"]["text"], ideas.QUESTIONS[2])  # البنك كمّل من مكانه
 
 
-class MoodTest(BondBase):
-    def test_mood(self):
-        s = self.call("mood_set", {"mood": 5, "note": "نجحت"}, self.b)["state"]
-        self.assertEqual(s["moods"], {str(self.ids[1]): {"mood": 5, "note": "نجحت"}})
-        self.assertFalse([x for x in self.news(self.a) if "mona" in x])
-        self.next_day()
-        self.assertEqual(self.state(self.a)["moods"], {})
-        for bad in (6, -1, "x", None):
-            self.assertEqual(self.code("mood_set", {"mood": bad}, self.b), 400)
-
-    def test_needs_someone_notifies_once(self):
-        for mood in (1, 4, 1, 2, 0):
-            self.call("mood_set", {"mood": mood}, self.c)
-        self.assertEqual(self.news(self.a).count("kid: نفسي حد جنبي 💛"), 1)
-        self.assertEqual([n["title"] for n in self.call("notifications?after=0", None, self.a)["items"] if n["urgent"]], ["kid: نفسي حد جنبي 💛"])
-        self.assertNotIn("kid: نفسي حد جنبي 💛", self.news(self.c))
-        self.assertEqual(self.state(self.a)["moods"], {})
-        self.next_day()
-        self.call("mood_set", {"mood": 1}, self.c)
-        self.assertEqual(self.news(self.a).count("kid: نفسي حد جنبي 💛"), 2)
-
-
 class QuietTest(BondBase):
     def test_counts_only_when_finished_together(self):
         q = self.call("quiet_start", {"minutes": 60}, self.b)["state"]["quiet"]
@@ -536,7 +514,6 @@ class MorningTest(BondBase):
 
     def test_leaving_member(self):
         self.call("answer", {"text": "كلام شخصي"}, self.c)
-        self.call("mood_set", {"mood": 1, "note": "كلام شخصي"}, self.c)
         self.call("quiet_join", {"id": self.call("quiet_start", {"minutes": 30}, self.a)["state"]["quiet"]["id"]}, self.c)
         self.call("memory_add", {"text": "ذكرى للعيلة"}, self.c)
         self.call("occasion_save", {"name": "kid", "kind": "birthday", "month": 5, "day": 1, "person": self.ids[2]}, self.a)
@@ -546,7 +523,7 @@ class MorningTest(BondBase):
         self.assertNotIn("كلام شخصي", s)
         self.assertIn("ذكرى للعيلة", s)
         self.assertIsNone(self.state(self.a)["occasions"][0]["person"])
-        self.assertEqual((self.state(self.a)["quiet"]["in"], self.state(self.a)["moods"]), ([self.ids[0]], {}))
+        self.assertEqual(self.state(self.a)["quiet"]["in"], [self.ids[0]])
 
 
 class IdeasTest(unittest.TestCase):

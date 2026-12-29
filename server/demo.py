@@ -157,9 +157,6 @@ class Demo:
         call("mona", "post", kind="lunch", text="كشري")
         call("omar", "question_ask", text="لو معانا أسبوع أجازة، نقضيه فين؟")
         call("omar", "invite_create", label="تيتة أم عمر", role="member", levels={"money": 0})
-        call("omar", "mood_set", mood=4)
-        call("laila", "mood_set", mood=5, note="خدت النجمة في الرسم")
-        call("yousef", "mood_set", mood=1, note="امتحان الرياضة كان صعب")
         self.clock = dt.datetime.now()  # شغالة دلوقتي بجد، مش بوقت العيلة التجريبية
         call("omar", "quiet_start", minutes=60)
         call("laila", "quiet_join", id=self.state("omar")["quiet"]["id"])

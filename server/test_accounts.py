@@ -396,7 +396,7 @@ class JunkBase(Base):
         good = {"text": "x", "name": "x", "title": "x", "icon": "x", "amount": 5, "qty": 1, "unit": "x", "category": "x", "fee": 5, "every_days": 30,
                 "due": "2027-01-01", "slots": [{"day": 1, "time": "05:00"}], "kind": "other", "month": 1, "day": 1, "at": int(time.time()) + 999,
                 "template": "khatma" if part == 1 else "chores", "member_level": 1, "section": "c1", "vote": "yes", "id": 1, "meal": "x", "goal": 3,
-                "ingredients": ["x"], "mood": 1, "minutes": 60, "open_on": f"{time.localtime().tm_year + 1}-01-01", "code": "ramadan", "part": 1,
+                "ingredients": ["x"], "minutes": 60, "open_on": f"{time.localtime().tm_year + 1}-01-01", "code": "ramadan", "part": 1,
                 "user": 2, "target": 2, "person": 2, "year": 1990, "days": 5, "label": "x", "role": "member", "levels": {"money": 1}, "status": "yes",
                 "answer": "x", "phone": "1", "every": 7, "once": True, "note": "x", "notes": "x", "place": "fridge", "points": 1, "min_qty": 1, "enabled": True, "daily": True,
                 "items": [{"name": "x", "qty": 1, "unit": "x", "price": 5}], "ids": ["c1"], "photo": "x", "to_shopping": True, "confirm": PW}
