@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:beitna/store.dart';
+import 'package:beitna/ui.dart' show isoDay;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 const pw = 'test-only-password';
@@ -64,6 +66,11 @@ void main() {
     final after = b.prefs.getInt('last_notification');
     await b.refresh();
     expect(b.prefs.getInt('last_notification'), after);
+
+    // كتاب السنة بيتفتح في المتصفح باللينك، من غير رمز الدخول
+    await b.act('memory_add', {'text': 'يوم البحر', 'day': isoDay(DateTime.now())});
+    final book = await http.get(Uri.parse('${b.base}${(await b.act('book_link', {'year': b.state!['books'].first}))['path']}'));
+    expect((book.statusCode, book.body.contains('يوم البحر'), book.body.contains('عيلة الاختبار')), (200, true, true));
 
     // عمر شالها: موبايلها بيخرج لوحده وبيمسح النسخة المحفوظة
     await a.act('member_remove', {'user': b.myId});

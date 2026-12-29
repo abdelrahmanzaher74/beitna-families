@@ -2,6 +2,7 @@
 import http.client
 import io
 import json
+import os
 import sqlite3
 import tempfile
 import threading
@@ -358,6 +359,14 @@ class TransportTest(Base):
         t = call("/api/signup", {"family": "x", "name": "x", "username": "omar", "password": PW})[1]["token"]
         self.assertEqual(call("/api/state", token=t)[1]["me"]["username"], "omar")
         self.assertEqual(call("/api/post", {}, t, length=10**8)[0], 413)
+
+
+    def test_hosting_runs_on_cairo_time(self):
+        with mock.patch.dict(os.environ), mock.patch.object(server.time, "tzset", create=True) as tzset:
+            server.wsgi(lambda: self.app)
+            self.assertEqual((os.environ["TZ"], tzset.call_count), ("Africa/Cairo", 1))
+            server.wsgi(lambda: self.app, zone="Asia/Kuwait")
+            self.assertEqual(os.environ["TZ"], "Asia/Kuwait")
 
 
 class Watched(dict):

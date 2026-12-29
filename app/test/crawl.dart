@@ -51,7 +51,7 @@ MockClient yes(String? who) => MockClient((q) async {
         'signup' || 'join' || 'login' || 'reset' => {'token': 'x', 'recovery': 'ABCD-EFGH-JKMN-PQRS'},
         'notifications' => {'items': [], 'last': 0},
         _ => {
-            'state': states[who ?? 'new'], 'code': 'ABCD-EFGH-JKMN', 'days': 7, 'username': 'demo_x', 'recovery': 'ABCD-EFGH-JKMN-PQRS',
+            'state': states[who ?? 'new'], 'code': 'ABCD-EFGH-JKMN', 'path': '/book/x', 'days': 7, 'username': 'demo_x', 'recovery': 'ABCD-EFGH-JKMN-PQRS',
             'section': 'c1', 'parsed': [{'name': 'طماطم', 'qty': 2, 'unit': 'كيلو', 'place': 'fridge', 'price': 30}],
           },
       };

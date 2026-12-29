@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مسح الحساب | بيتنا للعائلات</title>
+<style>
+  body { margin: 0; background: #F1F6F4; color: #1d2b27; font: 17px/1.8 "Segoe UI", Tahoma, Roboto, sans-serif; }
+  main { max-width: 480px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { color: #17594A; font-size: 28px; line-height: 1.4; margin: 0 0 8px; }
+  a { color: #17594A; }
+  ul { margin: 0 0 20px; padding-inline-start: 22px; }
+  form { background: #fff; border-radius: 18px; padding: 20px; }
+  label { display: block; margin: 0 0 14px; }
+  .field input { display: block; box-sizing: border-box; width: 100%; font: inherit; padding: 10px 14px; border: 1px solid #a9b8b2; border-radius: 12px; direction: ltr; }
+  fieldset { border: 0; margin: 0 0 6px; padding: 0; }
+  button { width: 100%; font: inherit; font-weight: 700; color: #fff; background: #B93A26; border: 0; border-radius: 24px; padding: 12px; cursor: pointer; }
+  button:disabled { opacity: .6; }
+  #out { font-weight: 700; margin: 14px 0 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>مسح الحساب</h1>
+<p>لو التطبيق مش عندك، تقدر تمسح حسابك من هنا.</p>
+<ul>
+  <li><b>حسابي بس:</b> بيتمسح الحساب والإجابات والاختيارات والمصاريف الشخصية. اللي اتشارك مع العيلة، زي الذكريات والرسايل، بيفضل عندهم.</li>
+  <li><b>العيلة كلها:</b> لصاحب العيلة بس. كل حاجة بتتمسح عند الكل.</li>
+</ul>
+<form id="form">
+  <label class="field">اسم المستخدم<input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40" required></label>
+  <label class="field">الباسورد<input id="password" type="password" autocomplete="current-password" maxlength="100" required></label>
+  <fieldset>
+    <label><input type="radio" name="what" value="account_delete" checked> حسابي بس</label>
+    <label><input type="radio" name="what" value="family_delete"> العيلة كلها</label>
+  </fieldset>
+  <label><input type="checkbox" required> مفهوم إن مفيش رجوع</label>
+  <button id="go">امسح</button>
+  <p id="out" role="status"></p>
+</form>
+<p>تفاصيل أكتر في <a href="/privacy">خصوصية بيانات العيلة</a>.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+async function call(name, body, token) {
+  const r = await fetch('/api/' + name, {
+    method: 'POST', body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+  });
+  const out = await r.json();
+  if (!r.ok) throw new Error(out.error);
+  return out;
+}
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  const password = $('password').value, what = document.querySelector('[name=what]:checked').value;
+  $('go').disabled = true;
+  $('out').textContent = 'ثواني...';
+  let token;
+  try {
+    token = (await call('login', { username: $('username').value, password })).token;
+    await call(what, { confirm: password }, token);
+    $('form').reset();
+    $('out').textContent = what === 'family_delete' ? 'العيلة كلها اتمسحت.' : 'الحساب اتمسح.';
+  } catch (err) {
+    if (token) call('logout', {}, token).catch(() => {});
+    $('out').textContent = err instanceof TypeError ? 'مش واصلين للسيرفر. جرب تاني.' : err.message;
+  }
+  $('go').disabled = false;
+};
+</script>
+</body>
+</html>

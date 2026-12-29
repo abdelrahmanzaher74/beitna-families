@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from common import DAY, ApiError, integer, text, ts
+from common import DAY, ApiError, integer, text, today, ts
 from family import FamilyData
 
 SCRYPT = {"n": 2**14, "r": 8, "p": 5}
@@ -74,6 +74,7 @@ class App:
     def __init__(self, folder, beta_code=None):
         self.folder = Path(folder)
         (self.folder / "families").mkdir(parents=True, exist_ok=True)
+        self.books = {}  # لينكات كتاب العيلة: بصمة الكود -> (العضو، السنة، بيخلص إمتى). في الذاكرة بس
         self.daily = None  # النسخة الاحتياطية اليومية، لو السيرفر اشتغل بيها
         self.beta_code = beta_code  # لو موجود: عمل عيلة جديدة محتاج كود التجربة
         self.db = sqlite3.connect(self.folder / "main.db", check_same_thread=False, timeout=15)
@@ -311,7 +312,7 @@ class App:
         raise ApiError("طلب مش معروف", 404)
 
     MANAGE = {"family_rename", "invite_create", "invite_cancel", "member_levels", "member_role", "member_reset",
-              "member_remove", "transfer", "password_change", "recovery_new", "account_delete", "family_delete", "logout", "rename_me"}
+              "member_remove", "transfer", "password_change", "recovery_new", "account_delete", "family_delete", "logout", "rename_me", "book_link"}
 
     def act(self, token, name, d):
         with self.lock:
@@ -335,6 +336,24 @@ class App:
             u = self.user(token)
             extra = self.data(u["family"]).act(u, self.members(u["family"]), name, d)
             return {**extra, "state": self.state(u)}
+
+    # ---------- كتاب العيلة ----------
+    def do_book_link(self, u, d):
+        """لينك لكتاب السنة يتفتح في المتصفح. بيشتغل ساعة"""
+        year, at = integer(d, "year", 2000, today().year), time.time()
+        self.limit.hit(f"book:{u['id']}", 30, 3600)
+        self.books = {k: b for k, b in self.books.items() if b[2] > at}
+        code = secrets.token_urlsafe(18)
+        self.books[digest(code)] = u["id"], year, at + 3600
+        return {"path": f"/book/{code}"}
+
+    def book(self, code):
+        uid, year, until = self.books.get(digest(code), (0, 0, 0))
+        u = self.q("SELECT family FROM users WHERE id=?", uid) if until > time.time() else []
+        if not u:
+            raise ApiError("اللينك ده وقته خلص. افتح الكتاب من التطبيق تاني", 404)
+        fid = u[0]["family"]
+        return self.data(fid), self.q("SELECT name FROM families WHERE id=?", fid)[0]["name"], self.members(fid), year
 
     # ---------- إدارة العيلة ----------
     def need_manager(self, u):

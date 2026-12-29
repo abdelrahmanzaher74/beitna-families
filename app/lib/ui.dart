@@ -213,11 +213,13 @@ class Pick<T> extends StatelessWidget {
       ]);
 }
 
-/// الصفحة عند السيرفر، عشان تتعدل من غير تحديث التطبيق
-Future<void> openPrivacy(BuildContext context, Store s) async {
-  final ok = await launchUrl(Uri.parse('${s.base}/privacy'), mode: LaunchMode.externalApplication).catchError((_) => false);
+Future<void> openPage(BuildContext context, String url) async {
+  final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication).catchError((_) => false);
   if (!ok && context.mounted) toast(context, 'الصفحة مافتحتش. جرب تاني');
 }
+
+/// الصفحة عند السيرفر، عشان تتعدل من غير تحديث التطبيق
+Future<void> openPrivacy(BuildContext context, Store s) => openPage(context, '${s.base}/privacy');
 
 Future<void> dial(BuildContext context, String number) async {
   final path = phoneOf(number) ?? toLatin(number).replaceAll(RegExp('[^0-9+*#]'), '');

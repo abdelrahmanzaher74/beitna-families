@@ -499,6 +499,8 @@ class Bond:
                 self.notify([m], None, None, "سؤال النهاردة 💬", self.question(t)["text"])
         if t == week_start(t) and len(members) > 1 and self.weeks(t, members, 2)[1]["drops"]:
             self.notify(members, None, None, "جريدة الأسبوع نزلت 🗞️", "شوفوا عملتوا إيه سوا الأسبوع اللي فات")
+        if (t.month, t.day) == (1, 1) and t.year - 1 in self.books():
+            self.notify(members, None, None, f"كتاب {t.year - 1} جاهز 📖", "سنتكم كلها في صفحة. افتحوه سوا من «ذكريات»")
         for c in self.q("SELECT * FROM capsules WHERE open_on=?", t.isoformat()):
             who = next((m["name"] for m in members if m["id"] == c["by"]), "حد من العيلة")
             self.notify(members, None, None, "رسالة من الماضي اتفتحت 💌", f"من {who}، اتكتبت يوم {short(dt.date.fromtimestamp(c['at']))}")

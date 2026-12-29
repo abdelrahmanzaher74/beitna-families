@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import 'book.dart';
 import 'custom.dart';
 import 'house.dart';
 import 'lessons.dart';
@@ -45,6 +46,7 @@ class TodayPage extends StatelessWidget {
               ])),
               Icon(Icons.chevron_right, color: Colors.black38),
             ])),
+      if (yearEnding(bookYears(s), DateTime.now()) case final y?) BookCard(s, year: y),
       if (s.people.length == 1)
         Panel(
             color: cream,

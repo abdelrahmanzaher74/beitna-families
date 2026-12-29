@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'book.dart';
 import 'moments.dart';
 import 'photo.dart';
 import 'store.dart';
@@ -260,6 +261,7 @@ class _MemoriesState extends State<_Memories> with AutomaticKeepAliveClientMixin
       FilledButton.icon(onPressed: () => addMemory(context, s), icon: const Icon(Icons.add_a_photo_outlined), label: const Text('ضيف ذكرى')),
       const SizedBox(height: 10),
       _capsules(context),
+      if (bookYears(s).isNotEmpty) BookCard(s),
       if (before.isNotEmpty) const Section('زي النهاردة من زمان'),
       for (final m in before) _card(context, m),
       if (before.isNotEmpty) const Section('كل الذكريات') else const SizedBox(height: 12),

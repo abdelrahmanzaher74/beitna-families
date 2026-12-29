@@ -1,3 +1,4 @@
+import 'package:beitna/book.dart';
 import 'package:beitna/notifs.dart';
 import 'package:beitna/store.dart';
 import 'package:beitna/ui.dart';
@@ -87,6 +88,11 @@ void main() {
     expect(phonesIn('01000000000 01100000000'), ['01000000000', '01100000000']); // اتنين جنب بعض
     expect(phonesIn('0100 000 0000\n0100 000 0000').length, 1);
     expect(phonesIn('يوم 01-05-2027 الساعة 5، حساب 1234 5678 9012، و15000 ج'), isEmpty);
+  });
+
+  test('كتاب السنة بيظهر في آخرها وأول اللي بعدها بس', () {
+    int? on(int y, int m, int d) => yearEnding([2027, 2026], DateTime(y, m, d));
+    expect([on(2026, 12, 24), on(2026, 12, 25), on(2027, 1, 7), on(2027, 1, 8), on(2028, 1, 1), on(2028, 12, 31)], [null, 2026, 2026, null, 2027, null]);
   });
 
   test('أرقام وإيموجي وأيام', () {

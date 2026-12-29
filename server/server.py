@@ -7,8 +7,10 @@ import argparse
 import gzip
 import json
 import mimetypes
+import os
 import socket
 import threading
+import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,6 +19,7 @@ from urllib.parse import parse_qsl
 from accounts import App, digest
 from backup import Daily
 from common import ApiError
+from pages import page
 
 HERE = Path(__file__).resolve().parent
 MAX_BODY = 600_000  # صورة 350 ألف بعد ما تتحول لنص
@@ -42,12 +45,22 @@ def static(web, path):
     return reply(404, {"error": "مش موجود"})
 
 
+def broken(where, e):
+    """نوع الغلط ومكانه بس. كلام العيلة مايتكتبش في اللوج"""
+    tb = e.__traceback__
+    while tb.tb_next:
+        tb = tb.tb_next
+    print("ERROR", where, type(e).__name__, f"{Path(tb.tb_frame.f_code.co_filename).name}:{tb.tb_lineno}", flush=True)
+    return 500, {"error": "حصلت مشكلة في السيرفر"}
+
+
 def respond(app, web, method, target, headers, raw=b"", ip="?"):
     path, _, query = target.partition("?")
     if method == "GET" and not path.startswith("/api/"):
-        if path == "/privacy" and (HERE / "privacy.html").is_file():
-            return 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache"}, (HERE / "privacy.html").read_bytes()
-        return static(web, path)
+        try:
+            return page(app, path) or static(web, path)
+        except Exception as e:
+            return reply(*broken("page", e))  # العنوان نفسه ممكن يكون فيه كود كتاب العيلة
     if app.daily:
         app.daily()
     token = (headers.get("Authorization") or "").removeprefix("Bearer ")
@@ -84,12 +97,7 @@ def respond(app, web, method, target, headers, raw=b"", ip="?"):
     except ApiError as e:
         code, out = e.code, {"error": str(e)}
     except Exception as e:
-        # نوع الغلط ومكانه بس. كلام العيلة مايتكتبش في اللوج
-        tb = e.__traceback__
-        while tb.tb_next:
-            tb = tb.tb_next
-        print("ERROR", path, type(e).__name__, f"{Path(tb.tb_frame.f_code.co_filename).name}:{tb.tb_lineno}", flush=True)
-        code, out = 500, {"error": "حصلت مشكلة في السيرفر"}
+        code, out = broken(path, e)
     return reply(code, out, headers.get("Accept-Encoding") or "")
 
 
@@ -125,7 +133,11 @@ def handler(app, web):
     return H
 
 
-def wsgi(make_app, backups=None):
+def wsgi(make_app, backups=None, zone="Africa/Cairo"):
+    # سيرفرات النت بتوقيت جرينتش. من غير السطرين دول اليوم بيبدأ عند العيلة الساعة 2 أو 3 بالليل
+    if hasattr(time, "tzset"):  # مش موجودة على ويندوز، وهناك الوقت أصلًا وقت الجهاز
+        os.environ["TZ"] = zone
+        time.tzset()
     box, lock = [], threading.Lock()
 
     def application(env, start):
