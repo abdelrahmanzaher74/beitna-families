@@ -26,10 +26,12 @@ TEMPLATES = {
     "stock": {"qty", "unit", "min_qty", "due"},
     "chores": {"due", "every_days", "person", "points"},
     "notes": set(),
+    "khatma": set(),  # مفيهاش حاجات بتتضاف: 30 جزء بيتوزعوا، ولما يخلصوا بتبدأ ختمة جديدة
 }
+PARTS = 30
 
 SECTION_ACTIONS = dict.fromkeys(("section_add", "section_update", "section_delete", "section_order",
-                                 "entry_save", "entry_delete", "entry_done", "entry_undo", "entry_qty"))
+                                 "entry_save", "entry_delete", "entry_done", "entry_undo", "entry_qty", "part_take", "part_done"))
 
 SECTION_SCHEMA = """
 CREATE TABLE IF NOT EXISTS sections(id TEXT PRIMARY KEY, template TEXT, title TEXT, icon TEXT, enabled INTEGER, position INTEGER, member_level INTEGER, by INTEGER);
@@ -37,6 +39,7 @@ CREATE TABLE IF NOT EXISTS perms(user INTEGER, section TEXT, level INTEGER, PRIM
 CREATE TABLE IF NOT EXISTS entries(id INTEGER PRIMARY KEY AUTOINCREMENT, section TEXT, title TEXT, note TEXT, amount REAL, qty REAL, unit TEXT, min_qty REAL,
     due TEXT, anchor INTEGER, every_days INTEGER, person INTEGER, points INTEGER, done INTEGER DEFAULT 0, by INTEGER, at INTEGER);
 CREATE TABLE IF NOT EXISTS entry_log(id INTEGER PRIMARY KEY AUTOINCREMENT, entry INTEGER, section TEXT, user INTEGER, amount REAL, points INTEGER, prev_due TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS parts(section TEXT, round INTEGER, part INTEGER, user INTEGER, done INTEGER, at INTEGER, PRIMARY KEY(section, round, part));
 CREATE INDEX IF NOT EXISTS entries_section ON entries(section);
 CREATE INDEX IF NOT EXISTS log_entry ON entry_log(entry);
 """
@@ -119,7 +122,7 @@ class Custom:
         s = self.section_for(u, d.get("id"), lv)
         if s["id"] in BUILTIN:
             raise ApiError("السيكشن ده بيتقفل بس، مابيتمسحش")
-        for t, k in (("sections", "id"), ("perms", "section"), ("entries", "section"), ("entry_log", "section")):
+        for t, k in (("sections", "id"), ("perms", "section"), ("entries", "section"), ("entry_log", "section"), ("parts", "section")):
             self.x(f"DELETE FROM {t} WHERE {k}=?", s["id"])
 
     # ---------- اللي جوه السيكشن ----------
@@ -145,6 +148,8 @@ class Custom:
         old = self.entry(u, d, lv) if d.get("id") else None
         s = self.custom(old["section"] if old else d.get("section"))
         self.need_level(lv, s["id"], EDIT)
+        if s["template"] == "khatma":
+            raise ApiError("الختمة بتتقسم أجزاء. اختار جزء")
         use = TEMPLATES[s["template"]]
         due = date(d["due"]) if "due" in use and d.get("due") else None
         every = integer(d, "every_days", 0, 3660) if "every_days" in use and d.get("every_days") else 0
@@ -221,11 +226,50 @@ class Custom:
                 if self.levels(m["id"]).get(e["section"]):
                     self.notify([m], u["id"], None, f"{e['title']} قرب يخلص", f"الباقي {qty:g} {e['unit']}".strip())
 
+    # ---------- الختمة ----------
+    def khatma_round(self, sid):
+        return self.q("SELECT COALESCE(MAX(round),1) n FROM parts WHERE section=?", sid)[0]["n"]
+
+    def khatma_part(self, u, d, lv, members, release=False):
+        s = self.custom(d.get("section"))
+        self.need_level(lv, s["id"], EDIT)
+        if s["template"] != "khatma":
+            raise ApiError("السيكشن ده مفيهوش أجزاء")
+        n, part = self.khatma_round(s["id"]), integer(d, "part", 1, PARTS)
+        r = self.q("SELECT * FROM parts WHERE section=? AND round=? AND part=?", s["id"], n, part)
+        # المسؤول يقدر يرجّع جزء حد خده وماقراهوش، عشان الختمة ماتقفش
+        if r and r[0]["user"] != u["id"] and not (release and not r[0]["done"] and u["role"] != "member"):
+            who = next((m["name"] for m in members if m["id"] == r[0]["user"]), "حد تاني")
+            raise ApiError(f"الجزء ده مع {who}")
+        return s, n, part, r[0] if r else None
+
+    def do_part_take(self, u, d, lv, members):
+        s, n, part, taken = self.khatma_part(u, d, lv, members, release=True)
+        if not taken:
+            self.x("INSERT INTO parts VALUES(?,?,?,?,0,?)", s["id"], n, part, u["id"], ts())
+        elif not taken["done"]:
+            self.x("DELETE FROM parts WHERE section=? AND round=? AND part=?", s["id"], n, part)
+
+    def do_part_done(self, u, d, lv, members):
+        s, n, part, mine = self.khatma_part(u, d, lv, members)
+        self.x("INSERT OR REPLACE INTO parts VALUES(?,?,?,?,?,?)", s["id"], n, part, u["id"], int(not (mine and mine["done"])), ts())
+        if self.q("SELECT COALESCE(SUM(done),0) n FROM parts WHERE section=? AND round=?", s["id"], n)[0]["n"] == PARTS:
+            # صف فاضي بيفتح الختمة الجديدة
+            self.x("INSERT INTO parts VALUES(?,?,0,NULL,0,?)", s["id"], n + 1, ts())
+            for m in members:
+                if self.levels(m["id"]).get(s["id"]):
+                    self.notify([m], None, None, "ختمتوا القرآن سوا 🤲", f"{s['title']}: ختمة رقم {n}، وبدأنا اللي بعدها")
+
     # ---------- اللي بيتبعت للتطبيق ----------
     def custom_state(self, uid, lv):
-        entries, board, week = {}, {}, midnight(week_start(today()))
+        entries, board, khatma, week = {}, {}, {}, midnight(week_start(today()))
         for s in self.sections():
             if s["id"] in BUILTIN or not lv[s["id"]]:
+                continue
+            if s["template"] == "khatma":
+                n = self.khatma_round(s["id"])
+                khatma[s["id"]] = {"round": n, "parts": {str(p["part"]): [p["user"], p["done"]] for p in self.q(
+                    "SELECT * FROM parts WHERE section=? AND round=? AND part>0 ORDER BY part", s["id"], n)}}
                 continue
             rows = self.q("SELECT id,title,note,amount,qty,unit,min_qty,due,every_days,person,points,done,by FROM entries "
                           "WHERE section=? ORDER BY done, due IS NULL, due, id DESC", s["id"])
@@ -238,7 +282,7 @@ class Custom:
             if s["template"] == "chores":
                 board[s["id"]] = {str(r["user"]): r["p"] for r in self.q(
                     "SELECT user, SUM(points) p FROM entry_log WHERE section=? AND at>=? GROUP BY user", s["id"], week)}
-        return {"entries": entries, "board": board}
+        return {"entries": entries, "board": board, "khatma": khatma}
 
     def section_notices(self, members):
         t = today()
@@ -264,3 +308,4 @@ class Custom:
     def forget_sections(self, uid):
         self.x("DELETE FROM perms WHERE user=?", uid)
         self.x("UPDATE entries SET person=NULL WHERE person=?", uid)
+        self.x("DELETE FROM parts WHERE user=? AND done=0", uid)

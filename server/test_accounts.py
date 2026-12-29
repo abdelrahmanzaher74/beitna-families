@@ -343,29 +343,64 @@ class TransportTest(Base):
         self.assertEqual(call("/api/post", {}, t, length=10**8)[0], 413)
 
 
+class Watched(dict):
+    """بيسجل الفعل قرا أنهي خانات"""
+    read = set()
+
+    def get(self, k, default=None):
+        self.read.add(k)
+        return super().get(k, default)
+
+    def __getitem__(self, k):
+        self.read.add(k)
+        return super().__getitem__(k)
+
+    def __contains__(self, k):
+        self.read.add(k)
+        return super().__contains__(k)
+
+
 class JunkBase(Base):
     """أي كلام غريب يرجع غلط مفهوم، مش وقوع سيرفر"""
 
     def throw_junk(self, part):
         t = self.signup("omar")["token"]
-        keys = ("id user amount days text items name ingredients slots fee every_days due levels role kind target label qty category answer confirm "
-                "status meal goal at vote month day year person phone photo template icon title ids section member_level enabled points min_qty unit note").split()
+        self.invite(t, "mona")
         junk = [None, "", "x", "5", -1, 0, 1, 10**40, float("inf"), float("nan"), [], {}, [1], {"a": 1}, [{"name": 1}], True, "\ud800"]
         good = {"text": "x", "name": "x", "title": "x", "icon": "x", "amount": 5, "qty": 1, "unit": "x", "category": "x", "fee": 5, "every_days": 30,
-                "due": "2027-01-01", "slots": [], "kind": "other", "month": 1, "day": 1, "at": int(time.time()) + 999, "template": "chores",
-                "member_level": 1, "section": "c1", "vote": "yes", "id": 1, "meal": "x", "goal": 3, "ingredients": ["x"]}
-        skip = ("logout", "account_delete", "family_delete", "password_change")
+                "due": "2027-01-01", "slots": [{"day": 1, "time": "05:00"}], "kind": "other", "month": 1, "day": 1, "at": int(time.time()) + 999,
+                "template": "khatma" if part == 1 else "chores", "member_level": 1, "section": "c1", "vote": "yes", "id": 1, "meal": "x", "goal": 3,
+                "ingredients": ["x"], "mood": 1, "minutes": 60, "open_on": f"{time.localtime().tm_year + 1}-01-01", "code": "ramadan", "part": 1,
+                "user": 2, "target": 2, "person": 2, "year": 1990, "days": 5, "label": "x", "role": "member", "levels": {"money": 1}, "status": "yes",
+                "answer": "x", "phone": "1", "note": "x", "notes": "x", "place": "fridge", "points": 1, "min_qty": 1, "enabled": True, "daily": True,
+                "items": [{"name": "x", "qty": 1, "unit": "x", "price": 5}], "ids": ["c1"], "photo": "x", "to_shopping": True, "confirm": PW}
         self.call("section_add", good, t)
-        for a in [x for x in [*family.ACTIONS, *accounts.App.MANAGE] if x not in skip][part::3]:
+        real_act = accounts.App.act
+        last = {0: ["transfer"], 1: ["member_remove"]}.get(part, [])  # دول بيغيّروا مين ليه إيه، فكل واحد في الآخر
+        skip = ("logout", "account_delete", "family_delete", "password_change", "transfer", "member_remove")
+        for a in [x for x in [*family.ACTIONS, *accounts.App.MANAGE] if x not in skip][part::3] + last:
             # بيانات العيلة بتتبني مرة بعد كل فعل، مش بعد كل طلب، وإلا الاختبار ياخد دقايق
-            with mock.patch.object(accounts.App, "state", lambda *a: {}):
-                for j in junk:
+            with mock.patch.object(accounts.App, "state", lambda *a: {}), \
+                    mock.patch.object(accounts.App, "act", lambda app, token, name, d: real_act(app, token, name, Watched(d))):
+                Watched.read = set()
+
+                def send(what, body):
                     self.app.limit.hits.clear()
-                    self.assertNotEqual(self.code(a, dict.fromkeys(keys, j), t), 500, (a, j))
-                    for k in good:  # الباقي سليم وواحدة بس غريبة: بيوصل لأعمق مكان في الدالة
-                        self.assertNotEqual(self.code(a, {**good, k: j}, t), 500, (a, k, j))
+                    self.assertNotIn(self.code(a, body, t), (401, 500), (a, what))
+
+                send("good", good)
+                for j in junk:
+                    send(j, dict.fromkeys(good, j))
+                # الباقي سليم وواحدة بس غريبة: بيوصل لأعمق مكان في الدالة. خانة الفعل مابيقراهاش مش هتفرق،
+                # فبنجرب اللي بيقراه بس، وبنكمّل لو ظهرت خانات جديدة
+                tried = set()
+                while new := Watched.read - tried:
+                    self.assertLessEqual(new, set(good), f"{a}: ضيف الخانات الجديدة في good")
+                    tried |= new
+                    for k in new:
+                        for j in junk:
+                            send((k, j), {**good, k: j})
             self.state(t)
-        return t
 
 
 class JunkFirstTest(JunkBase):

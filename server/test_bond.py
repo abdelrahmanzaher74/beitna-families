@@ -9,6 +9,7 @@ from unittest import mock
 import bond
 import common
 import ideas
+import seasons
 from test_accounts import PW, Base
 
 
@@ -142,7 +143,7 @@ class GatherTest(BondBase):
         self.assertEqual(self.week()["did"]["plans"], 0)  # لسه ماحصلتش
         self.at(2027, 1, 6, 14, 0)
         w = self.week()
-        self.assertEqual(w["did"], {"meals": 0, "answers": 1, "plans": 1, "calls": 1, "memories": 1, "thanks": 9, "challenge": 1})
+        self.assertEqual(w["did"], {"meals": 0, "answers": 1, "plans": 1, "calls": 1, "memories": 1, "thanks": 9, "challenge": 1, "quiet": 0})
         self.assertEqual((w["drops"], w["stage"]), (2 + 4 + 2 + 1 + 6 + 3, 3))
 
 
@@ -209,6 +210,131 @@ class PlansTest(BondBase):
         self.assertEqual(len(self.state(self.c)["thanks"]), 1)
         self.call("thanks_delete", {"id": tid}, self.a)
         self.assertEqual(self.state(self.c)["thanks"], [])
+
+
+class SeasonTest(BondBase):
+    def left(self, code):
+        return next(o["left"] for o in self.state(self.a)["occasions"] if o["code"] == code)
+
+    def test_dates_move_every_year(self):
+        for code in ("christmas", "ramadan", "spring"):
+            self.call("season_toggle", {"code": code}, self.b)
+        got = [(o["code"], o["month"], o["day"], o["about"]) for o in self.state(self.a)["occasions"]]
+        self.assertEqual(got, [("christmas", 1, 7, False), ("ramadan", 2, 8, True), ("spring", 5, 3, False)])
+        self.at(2027, 12, 1)  # رمضان اللي بعده في يناير 2028
+        o = next(o for o in self.state(self.a)["occasions"] if o["code"] == "ramadan")
+        self.assertEqual((o["month"], o["day"]), (1, 28))
+
+    def test_toggle_belongs_to_who_added(self):
+        self.call("season_toggle", {"code": "fitr"}, self.b)
+        self.assertEqual(self.code("season_toggle", {"code": "fitr"}, self.c), 403)
+        self.call("season_toggle", {"code": "fitr"}, self.a)
+        self.assertEqual(self.state(self.a)["occasions"], [])
+        self.assertEqual(self.code("season_toggle", {"code": "أي حاجة"}, self.a), 400)
+
+    def test_season_is_not_editable(self):
+        self.call("season_toggle", {"code": "fitr"}, self.a)
+        o = self.state(self.a)["occasions"][0]
+        self.call("occasion_save", {"id": o["id"], "name": "x", "kind": "other", "month": 1, "day": 1}, self.a)
+        self.assertEqual(self.state(self.a)["occasions"][0]["name"], "عيد الفطر")
+
+    def test_reminders(self):
+        self.call("season_toggle", {"code": "ramadan"}, self.a)
+        for day, title in ((1, "أول رمضان بعد أسبوع تقريبًا 🌙"), (7, "أول رمضان بكرة تقريبًا 🌙"), (8, "النهاردة أول رمضان 🌙")):
+            self.at(2027, 2, day, 10)
+            self.assertIn(title, self.news(self.c))
+        self.at(2027, 2, 9, 10)
+        self.assertEqual(sum("رمضان" in x for x in self.news(self.c)), 3)
+
+    def test_ramadan_changes_meal_and_question(self):
+        self.at(2027, 2, 9)
+        self.assertEqual((self.state(self.a)["ramadan"], self.state(self.a)["gather"]["meal"]), (0, "الغدا"))  # العيلة ماضافتش رمضان
+        used = self.state(self.a)["question"]["text"]
+        self.call("season_toggle", {"code": "ramadan"}, self.a)
+        s = self.state(self.a)
+        self.assertEqual((s["ramadan"], s["gather"]["meal"], s["question"]["text"]), (2, "الفطار", used))  # سؤال النهاردة مايتغيرش
+        self.next_day()
+        self.assertEqual(self.state(self.a)["question"]["text"], ideas.RAMADAN[2])
+        self.at(2027, 3, 10)
+        self.assertEqual((self.state(self.a)["ramadan"], self.state(self.a)["gather"]["meal"]), (0, "الغدا"))
+        self.assertEqual(self.state(self.a)["question"]["text"], ideas.QUESTIONS[2])  # البنك كمّل من مكانه
+
+
+class MoodTest(BondBase):
+    def test_mood(self):
+        s = self.call("mood_set", {"mood": 5, "note": "نجحت"}, self.b)["state"]
+        self.assertEqual(s["moods"], {str(self.ids[1]): {"mood": 5, "note": "نجحت"}})
+        self.assertFalse([x for x in self.news(self.a) if "mona" in x])
+        self.next_day()
+        self.assertEqual(self.state(self.a)["moods"], {})
+        for bad in (6, -1, "x", None):
+            self.assertEqual(self.code("mood_set", {"mood": bad}, self.b), 400)
+
+    def test_needs_someone_notifies_once(self):
+        for mood in (1, 4, 1, 2, 0):
+            self.call("mood_set", {"mood": mood}, self.c)
+        self.assertEqual(self.news(self.a).count("kid محتاج حد جنبه 💛"), 1)
+        self.assertNotIn("kid محتاج حد جنبه 💛", self.news(self.c))
+        self.assertEqual(self.state(self.a)["moods"], {})
+        self.next_day()
+        self.call("mood_set", {"mood": 1}, self.c)
+        self.assertEqual(self.news(self.a).count("kid محتاج حد جنبه 💛"), 2)
+
+
+class QuietTest(BondBase):
+    def test_counts_only_when_finished_together(self):
+        q = self.call("quiet_start", {"minutes": 60}, self.b)["state"]["quiet"]
+        self.assertEqual((q["in"], q["ends"] - q["at"]), ([self.ids[1]], 3600))
+        self.assertIn("سيبوا الموبايلات وتعالوا 📵", self.news(self.a))
+        self.assertEqual(self.code("quiet_start", {"minutes": 60}, self.a), 400)  # واحدة شغالة
+        self.call("quiet_join", {"id": q["id"]}, self.a)
+        self.at(2027, 1, 6, 12, 50)
+        self.assertEqual(self.week()["did"]["quiet"], 0)
+        self.at(2027, 1, 6, 13, 0)
+        self.assertEqual((self.week()["did"]["quiet"], self.week()["drops"]), (1, 4))
+        self.assertEqual(self.code("quiet_join", {"id": q["id"]}, self.c), 404)
+        self.assertEqual(self.state(self.a)["quiet"]["id"], q["id"])  # بتفضل شوية عشان نقولهم برافو
+        self.at(2027, 1, 6, 19, 1)
+        self.assertIsNone(self.state(self.a)["quiet"])
+
+    def test_alone_or_stopped_does_not_count(self):
+        for stop in (False, True):
+            q = self.call("quiet_start", {"minutes": 15}, self.b)["state"]["quiet"]
+            if stop:
+                self.call("quiet_join", {"id": q["id"]}, self.c)
+                self.assertEqual(self.code("quiet_stop", {"id": q["id"]}, self.c), 403)
+                self.assertIsNone(self.call("quiet_stop", {"id": q["id"]}, self.a)["state"]["quiet"])
+            self.clock += dt.timedelta(minutes=16)
+        self.assertEqual(self.week()["did"]["quiet"], 0)
+        self.assertEqual(self.code("quiet_start", {"minutes": 5}, self.a), 400)
+
+    def test_changing_your_mind(self):
+        q = self.call("quiet_start", {"minutes": 15}, self.b)["state"]["quiet"]
+        self.assertEqual(self.call("quiet_join", {"id": q["id"]}, self.a)["state"]["quiet"]["in"], self.ids[:2])
+        self.assertEqual(self.call("quiet_join", {"id": q["id"]}, self.a)["state"]["quiet"]["in"], [self.ids[1]])
+
+
+class CapsuleTest(BondBase):
+    def test_sealed_until_its_day(self):
+        self.call("capsule_add", {"text": "سر المستقبل", "open_on": "2027-01-10"}, self.b)
+        self.assertIn("mona كتب رسالة للمستقبل 💌", self.news(self.a))
+        for t in (self.a, self.b, self.c):  # حتى صاحبتها
+            s = self.state(t)
+            self.assertNotIn("سر المستقبل", json.dumps(s, ensure_ascii=False))
+            self.assertEqual(s["capsules"][0]["left"], 4)
+        self.at(2027, 1, 10, 9)
+        self.assertEqual(self.state(self.c)["capsules"][0]["text"], "سر المستقبل")
+        self.assertIn("رسالة من الماضي اتفتحت 💌", self.news(self.b))
+
+    def test_limits(self):
+        for bad in ("2027-01-06", "2026-05-01", "2048-01-01", "x", None):
+            self.assertEqual(self.code("capsule_add", {"text": "x", "open_on": bad}, self.a), 400, bad)
+        self.assertEqual(self.code("capsule_add", {"text": " ", "open_on": "2028-01-01"}, self.a), 400)
+        self.call("capsule_add", {"text": "x", "open_on": "2047-01-06"}, self.b)
+        cid = self.state(self.a)["capsules"][0]["id"]
+        self.assertEqual(self.code("capsule_delete", {"id": cid}, self.c), 403)
+        self.call("capsule_delete", {"id": cid}, self.b)
+        self.assertEqual(self.state(self.a)["capsules"], [])
 
 
 class MemoryTest(BondBase):
@@ -346,6 +472,8 @@ class MorningTest(BondBase):
 
     def test_leaving_member(self):
         self.call("answer", {"text": "كلام شخصي"}, self.c)
+        self.call("mood_set", {"mood": 1, "note": "كلام شخصي"}, self.c)
+        self.call("quiet_join", {"id": self.call("quiet_start", {"minutes": 30}, self.a)["state"]["quiet"]["id"]}, self.c)
         self.call("memory_add", {"text": "ذكرى للعيلة"}, self.c)
         self.call("occasion_save", {"name": "kid", "kind": "birthday", "month": 5, "day": 1, "person": self.ids[2]}, self.a)
         self.call("account_delete", {"confirm": PW}, self.c)
@@ -354,15 +482,40 @@ class MorningTest(BondBase):
         self.assertNotIn("كلام شخصي", s)
         self.assertIn("ذكرى للعيلة", s)
         self.assertIsNone(self.state(self.a)["occasions"][0]["person"])
+        self.assertEqual((self.state(self.a)["quiet"]["in"], self.state(self.a)["moods"]), ([self.ids[0]], {}))
 
 
 class IdeasTest(unittest.TestCase):
     def test_bank(self):
-        for bank in (ideas.QUESTIONS, ideas.CHALLENGES):
+        for bank in (ideas.QUESTIONS, ideas.CHALLENGES, ideas.RAMADAN):
             self.assertEqual(len(set(bank)), len(bank))
             self.assertTrue(all(8 < len(x) < 90 for x in bank))
-        self.assertTrue(all(q.endswith("؟") for q in ideas.QUESTIONS))
+        self.assertTrue(all(q.endswith("؟") for q in ideas.QUESTIONS + ideas.RAMADAN))
+        self.assertEqual(len(ideas.RAMADAN), 30)
         self.assertGreaterEqual(len(ideas.QUESTIONS), 60)
+
+    def test_known_holidays(self):
+        """تواريخ حقيقية. الهجري مسموح له بيوم فرق عن الرؤية"""
+        near = {"ramadan": ["2025-03-01", "2026-02-18"], "fitr": ["2025-03-30", "2026-03-20"], "adha": ["2025-06-06", "2026-05-27"],
+                "mawlid": ["2025-09-04", "2026-08-25"]}
+        exact = {"easter": ["2025-04-20", "2026-04-12", "2027-05-02"], "spring": ["2025-04-21", "2026-04-13", "2027-05-03"], "mother": ["2027-03-21"]}
+        for table, slack in ((near, 1), (exact, 0)):
+            for code, days in table.items():
+                for d in map(dt.date.fromisoformat, days):
+                    got = seasons.season_date(code, dt.date(d.year, 1, 1))
+                    self.assertLessEqual(abs((got - d).days), slack, (code, d, got))
+
+    def test_every_season_always_has_a_next_date(self):
+        for y in range(2026, 2060):
+            for code in seasons.SEASONS:
+                for start in (dt.date(y, 1, 1), dt.date(y, 7, 15), dt.date(y, 12, 31)):
+                    self.assertTrue(0 <= (seasons.season_date(code, start) - start).days <= 384, (code, start))
+
+    def test_ramadan_days(self):
+        first = seasons.season_date("ramadan", dt.date(2027, 1, 1))
+        days = [seasons.ramadan_day(first + dt.timedelta(i)) for i in range(-1, 32)]
+        self.assertEqual(days[:3] + days[-2:], [0, 1, 2, 0, 0])
+        self.assertEqual(max(days), 30)
 
     def test_advance_keeps_original_day(self):
         d, got = dt.date(2027, 12, 31), []

@@ -146,6 +146,32 @@ class SectionsTest(BondBase):
         self.assertNotIn(mine, self.levels(self.b))
         self.assertEqual(self.code("section_delete", {"id": "money"}, self.a), 400)
 
+    def test_khatma(self):
+        sid = self.add("khatma", 2)
+        part = lambda n, t, do="part_take": self.call(do, {"section": sid, "part": n}, t)["state"]["khatma"][sid]
+        self.assertEqual(part(5, self.b), {"round": 1, "parts": {"5": [self.ids[1], 0]}})
+        self.assertEqual(self.raw("part_take", {"section": sid, "part": 5}, self.c), (400, {"error": "الجزء ده مع mona"}))
+        self.assertEqual(self.code("part_done", {"section": sid, "part": 5}, self.a), 400)
+        self.assertEqual(part(5, self.a)["parts"], {})  # المسؤول رجّعه
+        part(5, self.b, "part_done")
+        self.assertEqual(self.code("part_take", {"section": sid, "part": 5}, self.a), 400)  # اتقرا خلاص
+        self.assertEqual(part(5, self.b, "part_done")["parts"]["5"], [self.ids[1], 0])
+        for bad in (0, 31, "x"):
+            self.assertEqual(self.code("part_take", {"section": sid, "part": bad}, self.a), 400)
+        self.assertEqual(self.code("entry_save", {"section": sid, "title": "x"}, self.a), 400)
+        for i in range(1, 31):
+            last = part(i, self.b if i == 5 else self.a, "part_done")
+        self.assertEqual(last, {"round": 2, "parts": {}})
+        self.assertEqual(self.news(self.c).count("ختمتوا القرآن سوا 🤲"), 1)
+        self.assertEqual(self.code("part_take", {"section": self.add("list"), "part": 1}, self.a), 400)
+
+    def test_khatma_needs_permission(self):
+        sid = self.add("khatma", 1)
+        self.assertEqual(self.code("part_take", {"section": sid, "part": 1}, self.b), 403)
+        self.assertIn(sid, self.state(self.b)["khatma"])
+        self.call("section_update", {"id": sid, "enabled": False}, self.a)
+        self.assertNotIn(sid, self.state(self.a)["khatma"])
+
     def test_deleted_section_leaves_nothing(self):
         """سيكشن جديد ماياخدش محتوى أو صلاحيات واحد اتمسح"""
         old = self.add("chores", 2)

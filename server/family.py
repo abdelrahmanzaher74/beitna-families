@@ -166,8 +166,11 @@ class FamilyData(Bond, Custom):
                 "last": self.q("SELECT COALESCE(MAX(id),0) n FROM notifications")[0]["n"]}
 
     def tick(self, members):
-        """تنبيهات الصبح: أول حد تطبيقه يسأل بعد 9 بيشغّلها للعيلة كلها، مرة في اليوم"""
+        """بداية اليوم: سؤال النهاردة، وتنبيهات الصبح. أول حد تطبيقه يسأل بعد 9 بيشغّلها للعيلة كلها، مرة في اليوم"""
         t = today().isoformat()
+        if not self.q("SELECT 1 FROM questions WHERE day=?", t):
+            with self.db:
+                self.question(today())
         if common.now().hour < 9 or self.get("tick") == t:
             return
         with self.db:

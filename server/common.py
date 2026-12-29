@@ -28,6 +28,10 @@ def midnight(d):
     return int(dt.datetime.combine(d, dt.time()).timestamp())
 
 
+def short(d):
+    return f"{d.day}/{d.month}/{d.year}"
+
+
 def week_start(d):
     """الأسبوع بيبدأ السبت"""
     return d - dt.timedelta((d.weekday() - 5) % 7)
