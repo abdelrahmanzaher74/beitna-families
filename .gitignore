@@ -1,0 +1,21 @@
+# بيانات العائلات عمرها ما تترفع
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+server/data/
+server/backups/
+*.txt.secret
+# مفاتيح التوقيع
+*.jks
+*.keystore
+key.properties
+google-services.json
+# نواتج بناء
+server/web/
+*.apk
+*.aab
+__pycache__/
+.idea/
+*.iml
+.flutter-plugins-dependencies
