@@ -12,6 +12,7 @@ import 'front.dart';
 import 'house.dart';
 import 'locate.dart';
 import 'notifs.dart';
+import 'push.dart';
 import 'store.dart';
 import 'today.dart';
 import 'together.dart';
@@ -28,6 +29,7 @@ Future<void> main() async {
     debugPrint('notifications: $e');
   }
   if (store.token != null) store.start();
+  await setupPush(store);
 }
 
 class BeitnaApp extends StatefulWidget {

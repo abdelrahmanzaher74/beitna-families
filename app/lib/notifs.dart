@@ -1,3 +1,5 @@
+import 'dart:ui' show DartPluginRegistrant;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -37,24 +39,30 @@ Future<void> _init() async {
 @pragma('vm:entry-point')
 void backgroundMain() {
   Workmanager().executeTask((task, data) async {
-    WidgetsFlutterBinding.ensureInitialized();
-    try {
-      await _init();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.reload();
-      try {
-        await fetchNotifications(prefs);
-      } on ApiException {
-        // برا البيت أو السيرفر مقفول: نجرب المرة الجاية
-      }
-      if (await whereWentSilent(prefs, DateTime.now())) {
-        await _plugin.show(id: _whereSilent, title: 'مكانك مابيوصلش لأهلك', body: 'افتح بيتنا ثانية واحدة عشان يرجع يشتغل', notificationDetails: _reminders);
-      }
-    } catch (_) {
-      // حاجة وقعت؟ أندرويد بيصحّينا تاني بعد ربع ساعة
-    }
+    await fetchInBackground();
     return true;
   });
+}
+
+/// التطبيق مقفول، وأندرويد أو Firebase صحّونا: نجيب الجديد ونعرضه
+Future<void> fetchInBackground() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  try {
+    await _init();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    try {
+      await fetchNotifications(prefs);
+    } on ApiException {
+      // برا البيت أو السيرفر مقفول: نجرب المرة الجاية
+    }
+    if (await whereWentSilent(prefs, DateTime.now())) {
+      await _plugin.show(id: _whereSilent, title: 'مكانك مابيوصلش لأهلك', body: 'افتح بيتنا ثانية واحدة عشان يرجع يشتغل', notificationDetails: _reminders);
+    }
+  } catch (_) {
+    // حاجة وقعت؟ أندرويد بيصحّينا تاني بعد ربع ساعة
+  }
 }
 
 Future<void> setupNotifications() async {

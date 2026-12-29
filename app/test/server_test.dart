@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:beitna/push.dart';
 import 'package:beitna/store.dart';
 import 'package:beitna/ui.dart' show isoDay;
 import 'package:flutter_test/flutter_test.dart';
@@ -36,6 +37,36 @@ void main() {
     server.kill();
     await server.exitCode;
     data.deleteSync(recursive: true);
+  });
+
+  test('الموبايل بيقول عنوانه مرة لكل دخول، وبينساه مع الخروج', () async {
+    final a = await phone();
+    await a.connect(address);
+    var asked = 0, forgot = 0, broken = true, time = DateTime(2027);
+    final teller = PhoneTeller(a, now: () => time, forget: () async => forgot++, address: () async {
+      asked++;
+      return broken ? throw Exception('مفيش خدمات Google') : 'phone-1';
+    });
+    await teller.tell();
+    expect((asked, forgot), (0, 0)); // لسه مادخلش
+    await a.enter('signup', {'family': 'x', 'name': 'سارة', 'username': 'sara', 'password': pw, 'beta': 'try-it'});
+    await teller.tell();
+    await teller.tell();
+    expect(asked, 1); // فشلت، فبتستنى
+    broken = false;
+    time = time.add(const Duration(minutes: 6));
+    await teller.tell();
+    await teller.tell();
+    expect(asked, 2); // السيرفر الحقيقي قبلها، فمابتتبعتش تاني
+    await teller.again();
+    expect(asked, 3); // Google غيّرت العنوان
+    await a.act('password_change', {'confirm': pw, 'password': '$pw-2'});
+    await teller.tell();
+    expect((asked, forgot), (4, 0)); // دخول جديد
+    await a.logout();
+    await teller.tell();
+    await teller.tell();
+    expect((asked, forgot), (4, 1));
   });
 
   test('عيلة كاملة من أول التسجيل للخروج', () async {

@@ -1,7 +1,7 @@
 name: beitna
 description: "بيتنا للعائلات: عشان العيلة ترجع تتجمع"
 publish_to: 'none'
-version: 0.2.0+2
+version: 0.3.0+3
 
 environment:
   sdk: ^3.13.1
@@ -21,6 +21,8 @@ dependencies:
   image: ^4.15.1
   flutter_map: ^8.2.2
   latlong2: ^0.9.1
+  firebase_core: ^5.3.0
+  firebase_messaging: ^17.2.0
 
 dev_dependencies:
   flutter_test:
