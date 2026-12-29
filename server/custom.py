@@ -129,6 +129,7 @@ class Custom:
         s = self.section_for(u, d.get("id"), lv)
         if s["id"] in BUILTIN:
             raise ApiError("القسم ده بيتقفل بس، مابيتمسحش")
+        self.keep_points("section", s["id"])
         for t, k in (("sections", "id"), ("perms", "section"), ("entries", "section"), ("entry_log", "section"), ("parts", "section")):
             self.x(f"DELETE FROM {t} WHERE {k}=?", s["id"])
 
@@ -188,6 +189,7 @@ class Custom:
 
     def do_entry_delete(self, u, d, lv, members):
         e = self.entry(u, d, lv)
+        self.keep_points("entry", e["id"])
         self.x("DELETE FROM entries WHERE id=?", e["id"])
         self.x("DELETE FROM entry_log WHERE entry=?", e["id"])
 

@@ -143,7 +143,7 @@ class GatherTest(BondBase):
         self.assertEqual(self.week()["did"]["plans"], 0)  # لسه ماحصلتش
         self.at(2027, 1, 6, 14, 0)
         w = self.week()
-        self.assertEqual(w["did"], {"meals": 0, "answers": 1, "plans": 1, "calls": 1, "memories": 1, "thanks": 9, "challenge": 1, "quiet": 0})
+        self.assertEqual(w["did"], {"meals": 0, "answers": 1, "plans": 1, "calls": 1, "memories": 1, "thanks": 9, "challenge": 1, "quiet": 0, "dayoff": 0})
         self.assertEqual((w["drops"], w["stage"]), (2 + 4 + 2 + 1 + 6 + 3, 3))
 
 
@@ -296,7 +296,8 @@ class SeasonTest(BondBase):
             self.at(2027, 2, day, 10)
             self.assertIn(title, self.news(self.c))
         self.at(2027, 2, 9, 10)
-        self.assertEqual(sum("رمضان" in x for x in self.news(self.c)), 3)
+        # أول واحد عدّى عليه أسبوع واتمسح، واليوم التاني من رمضان مالوش إشعار
+        self.assertEqual(sum("رمضان" in x for x in self.news(self.c)), 2)
 
     def test_ramadan_changes_meal_and_question(self):
         self.at(2027, 2, 9)

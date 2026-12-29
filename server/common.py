@@ -32,6 +32,11 @@ def short(d):
     return f"{d.day}/{d.month}/{d.year}"
 
 
+def clock(t):
+    d = dt.datetime.fromtimestamp(t)
+    return f"{d.hour % 12 or 12}:{d.minute:02d} {'ص' if d.hour < 12 else 'م'}"
+
+
 def days(n):
     """«يومين»، «3 أيام»، «11 يوم»"""
     return {1: "يوم", 2: "يومين"}.get(n) or f"{n} {'أيام' if n <= 10 else 'يوم'}"

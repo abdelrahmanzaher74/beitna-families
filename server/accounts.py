@@ -12,6 +12,7 @@ from pathlib import Path
 
 from common import DAY, ApiError, integer, text, today, ts
 from family import FamilyData
+from people import KIDS, PARENTS, relation, say
 
 SCRYPT = {"n": 2**14, "r": 8, "p": 5}
 SESSION_DAYS = 120
@@ -22,9 +23,9 @@ LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS families(id TEXT PRIMARY KEY, name TEXT, at INTEGER);
-CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, family TEXT, username TEXT UNIQUE, name TEXT, role TEXT, salt TEXT, pw TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, family TEXT, username TEXT UNIQUE, name TEXT, role TEXT, salt TEXT, pw TEXT, at INTEGER, relation TEXT);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER, at INTEGER);
-CREATE TABLE IF NOT EXISTS invites(id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, family TEXT, label TEXT, role TEXT, levels TEXT, by INTEGER, expires INTEGER);
+CREATE TABLE IF NOT EXISTS invites(id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, family TEXT, label TEXT, role TEXT, levels TEXT, by INTEGER, expires INTEGER, relation TEXT);
 CREATE TABLE IF NOT EXISTS resets(user INTEGER PRIMARY KEY, code TEXT, expires INTEGER);
 CREATE TABLE IF NOT EXISTS recovery(user INTEGER PRIMARY KEY, code TEXT);
 """
@@ -85,6 +86,9 @@ class App:
         self.seen = collections.OrderedDict()  # آخر رد اتبعت لكل عضو
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.executescript("BEGIN;" + SCHEMA + "COMMIT;")
+        for t in ("users", "invites"):  # داتا من قبل ما يبقى فيه ماما وبابا
+            if "relation" not in [c["name"] for c in self.q(f"PRAGMA table_info({t})")]:
+                self.x(f"ALTER TABLE {t} ADD COLUMN relation TEXT")
 
     def close(self):
         for f in self.open.values():
@@ -131,10 +135,10 @@ class App:
         self.x("INSERT INTO sessions VALUES(?,?,?)", digest(token), uid, int(time.time()))
         return token
 
-    def add_user(self, fid, username, name, role, salt, pw, levels=None):
+    def add_user(self, fid, username, name, role, rel, salt, pw, levels=None):
         try:
-            uid = self.x("INSERT INTO users(family,username,name,role,salt,pw,at) VALUES(?,?,?,?,?,?,?)",
-                         fid, username, name, role, salt, pw, int(time.time())).lastrowid
+            uid = self.x("INSERT INTO users(family,username,name,role,relation,salt,pw,at) VALUES(?,?,?,?,?,?,?,?)",
+                         fid, username, name, role, rel, salt, pw, int(time.time())).lastrowid
         except sqlite3.IntegrityError:
             raise ApiError("اسم المستخدم ده محجوز. جرب اسم تاني", 409)
         fam = self.data(fid)
@@ -147,14 +151,14 @@ class App:
         self.limit.hit("signup:" + ip, 10, 3600)
         if self.beta_code and not hmac.compare_digest(code_digest(d.get("beta")), code_digest(self.beta_code)):
             raise ApiError("كود التجربة مش صحيح", 403)
-        family, name, wanted = text(d, "family", 40), text(d, "name", 30), d.get("sections")
+        family, name, wanted, rel = text(d, "family", 40), text(d, "name", 30), d.get("sections"), relation(d)
         username, pw = self.credentials(d)
         salt = secrets.token_hex(16)
         h, fid, recovery = hash_pw(pw, salt), secrets.token_hex(12), new_code(4)
         try:
             with self.lock, self.db:
                 self.x("INSERT INTO families VALUES(?,?,?)", fid, family, int(time.time()))
-                uid = self.add_user(fid, username, name, "owner", salt, h)
+                uid = self.add_user(fid, username, name, "owner", rel, salt, h)
                 if isinstance(wanted, list):
                     fam = self.data(fid)
                     with fam.db:
@@ -177,7 +181,7 @@ class App:
         self.limit.hit("code:" + ip, 20, 600)
         with self.lock:
             i = self.find_invite(d.get("code"))
-        return {"family": i["family_name"], "label": i["label"], "role": i["role"]}
+        return {"family": i["family_name"], "label": i["label"], "role": i["role"], "relation": i["relation"]}
 
     def join(self, d, ip):
         self.limit.hit("code:" + ip, 20, 600)
@@ -191,11 +195,12 @@ class App:
             i = self.find_invite(d.get("code"))  # ممكن يكون اتستخدم خلال التشفير
             if len(self.members(i["family"])) >= MAX_MEMBERS:
                 raise ApiError("العيلة وصلت لأقصى عدد أعضاء")
-            uid = self.add_user(i["family"], username, name, i["role"], salt, h, json.loads(i["levels"]))
+            uid = self.add_user(i["family"], username, name, i["role"], i["relation"], salt, h, json.loads(i["levels"]))
             self.x("DELETE FROM invites WHERE id=?", i["id"])
-            fam, managers = self.data(i["family"]), [m for m in self.members(i["family"]) if m["role"] != "member"]
+            fam, members = self.data(i["family"]), self.members(i["family"])
             with fam.db:
-                fam.notify(managers, uid, None, "عضو جديد في العيلة 👋", name)
+                fam.notify([m for m in members if m["role"] != "member"], uid, None, "عضو جديد في العيلة 👋", name)
+                self.new_eyes(fam, members, uid)
             return {"token": self.session(uid)}
 
     def login(self, d, ip):
@@ -256,7 +261,14 @@ class App:
         return r[0]
 
     def members(self, fid):
-        return self.q("SELECT id,name,role,username FROM users WHERE family=? ORDER BY id", fid)
+        return self.q("SELECT id,name,role,username,relation FROM users WHERE family=? ORDER BY id", fid)
+
+    def new_eyes(self, fam, members, uid):
+        """ماما أو بابا جديد: اللي مشغّل مكانه لازم يعرف مين بقى شايفه"""
+        m = next(m for m in members if m["id"] == uid)
+        if m["relation"] in PARENTS:
+            on = {r["user"] for r in fam.q("SELECT user FROM sharing")}
+            fam.notify([k for k in members if k["id"] in on], uid, None, f"{m['name']} {say(m, 'بقى يقدر يشوف', 'بقت تقدر تشوف')} مكانك", "تقدر تقفل مشاركة المكان في أي وقت")
 
     def state(self, u):
         fam, members = self.data(u["family"]), self.members(u["family"])
@@ -264,14 +276,14 @@ class App:
         with fam.reading():
             s = fam.state(u["id"], members)
             manager = u["role"] != "member"
-            s["me"] = {k: u[k] for k in ("id", "name", "role", "username")}
+            s["me"] = {k: u[k] for k in ("id", "name", "role", "username", "relation")}
             if u["role"] == "owner":
                 s["me"]["has_recovery"] = bool(self.q("SELECT 1 FROM recovery WHERE user=?", u["id"]))
             s["family"] = {"name": self.q("SELECT name FROM families WHERE id=?", u["family"])[0]["name"]}
-            s["people"] = [{"id": m["id"], "name": m["name"], "role": m["role"],
+            s["people"] = [{"id": m["id"], "name": m["name"], "role": m["role"], "relation": m["relation"],
                             **({"username": m["username"], "levels": fam.levels(m["id"])} if manager else {})} for m in members]
             if manager:
-                s["invites"] = self.q("SELECT id,label,role,expires FROM invites WHERE family=? AND expires>? ORDER BY id DESC",
+                s["invites"] = self.q("SELECT id,label,role,relation,expires FROM invites WHERE family=? AND expires>? ORDER BY id DESC",
                                       u["family"], int(time.time()))
                 s["manage"] = fam.managed(u)
                 s["defaults"] = {r: fam.default_levels(r) for r in ("member", "admin")}
@@ -311,7 +323,7 @@ class App:
             return fam.photo(integer(args, "id"))
         raise ApiError("طلب مش معروف", 404)
 
-    MANAGE = {"family_rename", "invite_create", "invite_cancel", "member_levels", "member_role", "member_reset",
+    MANAGE = {"family_rename", "invite_create", "invite_cancel", "member_levels", "member_role", "member_relation", "member_reset",
               "member_remove", "transfer", "password_change", "recovery_new", "account_delete", "family_delete", "logout", "rename_me", "book_link"}
 
     def act(self, token, name, d):
@@ -334,8 +346,11 @@ class App:
                 return {**extra, "state": self.state(self.user(extra.get("token") or token))}
         with self.lock:
             u = self.user(token)
+            if name == "location":
+                self.limit.hit(f"location:{u['id']}", 240, 3600)
             extra = self.data(u["family"]).act(u, self.members(u["family"]), name, d)
-            return {**extra, "state": self.state(u)}
+            # الموبايل بيبعت مكانه كل كام دقيقة وهو مقفول، فمايستاهلش كل بيانات العيلة في كل مرة
+            return extra if name == "location" else {**extra, "state": self.state(u)}
 
     # ---------- كتاب العيلة ----------
     def do_book_link(self, u, d):
@@ -404,7 +419,8 @@ class App:
         role = d.get("role") or "member"
         if role not in ("member", "admin"):
             raise ApiError("الدور مش معروف")
-        if role == "admin":
+        rel = relation(d)
+        if role == "admin" or rel in PARENTS:  # ماما وبابا بيشوفوا مكان الأولاد، فمش أي حد يضيفهم
             self.need_owner(u)
         now = int(time.time())
         pending = self.q("SELECT COUNT(*) n FROM invites WHERE family=? AND expires>?", u["family"], now)[0]["n"]
@@ -412,14 +428,14 @@ class App:
             raise ApiError("العيلة وصلت لأقصى عدد أعضاء ودعوات")
         levels, code = self.clean_levels(u, d.get("levels"), self.data(u["family"]).default_levels(role)), new_code(3)
         self.x("DELETE FROM invites WHERE expires<=?", now)
-        self.x("INSERT INTO invites(code,family,label,role,levels,by,expires) VALUES(?,?,?,?,?,?,?)", code_digest(code),
-               u["family"], text(d, "label", 30), role, json.dumps(levels), u["id"], now + INVITE_DAYS * DAY)
+        self.x("INSERT INTO invites(code,family,label,role,relation,levels,by,expires) VALUES(?,?,?,?,?,?,?,?)", code_digest(code),
+               u["family"], text(d, "label", 30), role, rel, json.dumps(levels), u["id"], now + INVITE_DAYS * DAY)
         return {"code": code, "days": INVITE_DAYS}
 
     def do_invite_cancel(self, u, d):
         self.need_manager(u)
         i = self.q("SELECT * FROM invites WHERE id=? AND family=?", integer(d, "id"), u["family"])
-        if i and i[0]["role"] == "admin":
+        if i and (i[0]["role"] == "admin" or i[0]["relation"] in PARENTS):
             self.need_owner(u)
         self.x("DELETE FROM invites WHERE id=? AND family=?", integer(d, "id"), u["family"])
 
@@ -435,6 +451,17 @@ class App:
         if t["id"] == u["id"] or d.get("role") not in ("member", "admin"):
             raise ApiError("الدور ده ماينفعش يتغير كده")
         self.x("UPDATE users SET role=? WHERE id=?", d["role"], t["id"])
+
+    def do_member_relation(self, u, d):
+        """ماما ولا بابا ولا ابن... صاحب العيلة بس اللي يحددها، ليه ولغيره"""
+        self.need_owner(u)
+        t, rel, fam = self.target(u, d), relation(d), self.data(u["family"])
+        self.x("UPDATE users SET relation=? WHERE id=?", rel, t["id"])
+        with fam.db:
+            if rel not in KIDS:
+                fam.stop_sharing(t["id"])
+            if t["relation"] not in PARENTS:
+                self.new_eyes(fam, self.members(u["family"]), t["id"])
 
     def do_member_reset(self, u, d):
         t = self.target(u, d)

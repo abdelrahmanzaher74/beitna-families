@@ -106,10 +106,11 @@ class SectionsTest(BondBase):
         """بنفكّر كل 3 أيام تأخير، والعدد مكتوب صح"""
         sid = self.add("dates", 1)
         self.call("entry_save", {"section": sid, "title": "سنان", "due": "2027-01-04"}, self.a)
+        said, after = "", 0
         for day in range(7, 17):
             self.at(2027, 1, day, 10)
-            self.state(self.b)
-        said = json.dumps(self.call("notifications?after=0", None, self.b), ensure_ascii=False)
+            got = self.call(f"notifications?after={after}", None, self.b)
+            said, after = said + json.dumps(got, ensure_ascii=False), got["last"]
         self.assertEqual([w for w in ("متأخر 3 أيام", "متأخر 4", "متأخر 9 أيام", "متأخر 12 يوم") if w in said], ["متأخر 3 أيام", "متأخر 9 أيام", "متأخر 12 يوم"])
 
     def test_one_time(self):

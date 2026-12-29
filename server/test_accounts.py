@@ -119,7 +119,7 @@ class AccountsTest(Base):
     def test_invite_once_and_expires(self):
         o = self.signup("omar", "عيلة عمر")["token"]
         code = self.call("invite_create", {"label": "ماما"}, o)["code"]
-        self.assertEqual(self.call("invite_info", {"code": code.lower().replace("-", " ")}), {"family": "عيلة عمر", "label": "ماما", "role": "member"})
+        self.assertEqual(self.call("invite_info", {"code": code.lower().replace("-", " ")}), {"family": "عيلة عمر", "label": "ماما", "role": "member", "relation": None})
         me = {"code": code, "name": "منى", "username": "mona", "password": PW}
         self.call("join", me)
         self.assertEqual(self.code("join", {**me, "username": "other"}), 404)
@@ -390,8 +390,8 @@ class JunkBase(Base):
     """أي كلام غريب يرجع غلط مفهوم، مش وقوع سيرفر"""
 
     def throw_junk(self, part):
-        t = self.signup("omar")["token"]
-        self.invite(t, "mona")
+        t = self.signup("omar", relation="dad")["token"]
+        kid = self.invite(t, "mona", relation="daughter")
         junk = [None, "", "x", "5", -1, 0, 1, 10**40, float("inf"), float("nan"), [], {}, [1], {"a": 1}, [{"name": 1}], True, "\ud800"]
         good = {"text": "x", "name": "x", "title": "x", "icon": "x", "amount": 5, "qty": 1, "unit": "x", "category": "x", "fee": 5, "every_days": 30,
                 "due": "2027-01-01", "slots": [{"day": 1, "time": "05:00"}], "kind": "other", "month": 1, "day": 1, "at": int(time.time()) + 999,
@@ -399,6 +399,9 @@ class JunkBase(Base):
                 "ingredients": ["x"], "minutes": 60, "open_on": f"{time.localtime().tm_year + 1}-01-01", "code": "ramadan", "part": 1,
                 "user": 2, "target": 2, "person": 2, "year": 1990, "days": 5, "label": "x", "role": "member", "levels": {"money": 1}, "status": "yes",
                 "answer": "x", "phone": "1", "every": 7, "once": True, "note": "x", "notes": "x", "place": "fridge", "points": 1, "min_qty": 1, "enabled": True, "daily": True,
+                "where": "home", "on": True, "lat": 30.0, "lng": 31.0, "acc": 20, "battery": 50, "radius": 200, "home": True, "leave": True, "arrive": True, "kids": [2],
+                "ask": "outing", "who": "x", "until": int(time.time()) + 3600, "reward": 1, "yes": True, "relation": "daughter", "driver": 1, "weekdays": [1], "time": "05:00",
+                "date": time.strftime("%Y-%m-%d"), "recipe": 1, "sizes": {"top": "x"}, "jobs": ["x"],
                 "items": [{"name": "x", "qty": 1, "unit": "x", "price": 5}], "ids": ["c1"], "photo": "x", "to_shopping": True, "confirm": PW}
         self.call("section_add", good, t)
         real_act = accounts.App.act
@@ -412,7 +415,7 @@ class JunkBase(Base):
 
                 def send(what, body):
                     self.app.limit.hits.clear()
-                    self.assertNotIn(self.code(a, body, t), (401, 500), (a, what))
+                    self.assertNotIn(self.code(a, body, kid if a in ("ask_add", "ask_cancel", "ask_back", "share_set", "location") else t), (401, 500), (a, what))
 
                 send("good", good)
                 for j in junk:

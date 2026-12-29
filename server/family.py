@@ -10,6 +10,9 @@ from bond import BOND_ACTIONS, BOND_SCHEMA, Bond
 from common import DAY, ApiError, advance, date, integer, midnight, number, text, today, ts
 from custom import BUILTIN, EDIT, SECTION_ACTIONS, SECTION_SCHEMA, Custom
 from groceries import key, parse, place_for
+from parents import PARENT_ACTIONS, PARENT_SCHEMA, Parents
+from people import People
+from places import PLACE_ACTIONS, PLACE_SCHEMA, Places
 
 PLACES = ("fridge", "freezer", "pantry")
 
@@ -25,7 +28,7 @@ ACTIONS = {
     "student_save": ("lessons", EDIT), "student_delete": ("lessons", EDIT),
     "student_pay": ("lessons", EDIT), "student_unpay": ("lessons", EDIT),
     "post": None, "reply": None, "request_done": None, "post_delete": None,
-    **BOND_ACTIONS, **SECTION_ACTIONS,
+    **BOND_ACTIONS, **SECTION_ACTIONS, **PLACE_ACTIONS, **PARENT_ACTIONS,
 }
 
 SCHEMA = """
@@ -43,7 +46,7 @@ CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, u
 """
 
 
-class FamilyData(Bond, Custom):
+class FamilyData(Bond, Custom, Places, Parents, People):
     serial = itertools.count()
 
     def __init__(self, path):
@@ -54,7 +57,7 @@ class FamilyData(Bond, Custom):
         self.db.execute("PRAGMA auto_vacuum=FULL")
         self.db.execute("PRAGMA secure_delete=ON")  # اللي بيتمسح بيتمسح من الملف نفسه، مش من الشاشة بس
         # كتابة واحدة بدل واحدة لكل جدول
-        self.db.executescript("BEGIN;" + SCHEMA + SECTION_SCHEMA + BOND_SCHEMA + "COMMIT;")
+        self.db.executescript("BEGIN;" + SCHEMA + SECTION_SCHEMA + BOND_SCHEMA + PLACE_SCHEMA + PARENT_SCHEMA + "COMMIT;")
         with self.db:
             self.seed_sections()
 
@@ -94,6 +97,8 @@ class FamilyData(Bond, Custom):
         """عضو خرج: بياناته الشخصية تتمسح، والمشترك بين العيلة يفضل"""
         self.forget_sections(uid)
         self.forget_bond(uid)
+        self.forget_places(uid)
+        self.forget_parents(uid)
         self.x("DELETE FROM expenses WHERE user=? AND personal=1", uid)
         self.x("DELETE FROM notifications WHERE user=?", uid)
         self.x("DELETE FROM replies WHERE user=?", uid)
@@ -102,7 +107,7 @@ class FamilyData(Bond, Custom):
 
     # ---------- اللي كل واحد يشوفه ----------
     def state(self, uid, members):
-        lv = self.levels(uid)
+        lv, me = self.levels(uid), next(m for m in members if m["id"] == uid)
         month = midnight(today().replace(day=1))
         posts = self.q("SELECT * FROM posts WHERE target IS NULL OR target=? OR sender=? ORDER BY id DESC LIMIT 60", uid, uid)
         replies = {}
@@ -119,7 +124,8 @@ class FamilyData(Bond, Custom):
                           for x in self.sections() if lv[x["id"]]],
              "my_expenses": self.q("SELECT * FROM expenses WHERE personal=1 AND user=? ORDER BY at DESC, id DESC LIMIT 200", uid),
              "my_month": by_category("personal=1 AND user=?", uid),
-             **self.bond_state(uid, members), **self.custom_state(uid, lv)}
+             **self.bond_state(uid, members), **self.custom_state(uid, lv),
+             **self.places_state(me, members), **self.parents_state(me, members, lv)}
         if lv["money"]:
             days = self.cycle_days()
             last = self.q("SELECT * FROM cash ORDER BY at DESC, id DESC LIMIT 1")
@@ -173,13 +179,16 @@ class FamilyData(Bond, Custom):
         if not self.q("SELECT 1 FROM questions WHERE day=?", t):
             with self.db:
                 self.question(today())
+        self.late_outings(members)
         if common.now().hour < 9 or self.get("tick") == t:
             return
         with self.db:
             self.put("tick", t)
             self.bond_notices(members)
             self.section_notices(members)
-            self.x("DELETE FROM notifications WHERE at<?", ts() - 30 * DAY)
+            self.parent_notices(members)
+            self.places_clean()
+            self.x("DELETE FROM notifications WHERE at<?", ts() - 7 * DAY)  # فيها مين خرج إمتى، فماتعيش أكتر من moves
 
     # ---------- الأفعال ----------
     def act(self, me, members, name, d):

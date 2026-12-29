@@ -47,7 +47,7 @@ OCCASIONS = {"birthday": "عيد ميلاد", "anniversary": "عيد جواز", 
 
 # كل حاجة بتزوّد الشجرة كام، وأقصى عدد يتحسب في الأسبوع
 WEIGHTS = {"meals": (3, 7), "answers": (2, 7), "plans": (4, 3), "calls": (2, 6), "memories": (1, 5), "thanks": (1, 6), "challenge": (3, 1),
-           "quiet": (4, 3)}
+           "quiet": (4, 3), "dayoff": (3, 2)}
 STAGES = (1, 6, 14, 26, 40)
 
 MAX_PHOTO = 350_000
@@ -442,6 +442,8 @@ class Bond:
             "challenge": self.q("SELECT week day FROM challenges WHERE week>=? GROUP BY week HAVING COUNT(*)>1", d0),
             # كملت للآخر واتنين على الأقل كانوا فيها
             "quiet": self.q("SELECT at FROM quiet q WHERE stopped=0 AND at>=? AND at+minutes*60<=? AND (SELECT COUNT(*) FROM quiet_in WHERE quiet=q.id)>1", t0, ts()),
+            # يوم أجازة، والشغل كله لقى أصحاب
+            "dayoff": self.q("SELECT day FROM dayoff o WHERE day>=? AND day<=? AND NOT EXISTS(SELECT 1 FROM dayoff_jobs WHERE dayoff=o.id AND taker IS NULL)", d0, today().isoformat()),
         }
         return {k: [dt.date.fromisoformat(r["day"]) if "day" in r else dt.date.fromtimestamp(r["at"]) for r in rows] for k, rows in found.items()}
 

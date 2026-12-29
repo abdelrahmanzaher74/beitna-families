@@ -54,12 +54,12 @@ class Demo:
         return (self.clock.date() + dt.timedelta(n)).isoformat()
 
     def people(self):
-        r = self.call(None, "signup", family="بيت عمر ومنى", name="عمر", username="demo_omar", password=PASSWORD,
+        r = self.call(None, "signup", family="بيت عمر ومنى", name="عمر", username="demo_omar", password=PASSWORD, relation="dad",
                       sections=["money", "fridge", "shopping", "meals", "lessons"])
         self.t["omar"] = r["token"]
-        for who, name, role, levels in (("mona", "منى", "admin", {"lessons": 2}), ("yousef", "يوسف", "member", {}),
-                                        ("laila", "ليلى", "member", {"money": 0, "fridge": 1, "meals": 0, "lessons": 0})):
-            code = self.call("omar", "invite_create", label=name, role=role, levels=levels)["code"]
+        for who, name, role, rel, levels in (("mona", "منى", "admin", "mom", {"lessons": 2}), ("yousef", "يوسف", "member", "son", {}),
+                                             ("laila", "ليلى", "member", "daughter", {"money": 0, "fridge": 1, "meals": 0, "lessons": 0})):
+            code = self.call("omar", "invite_create", label=name, role=role, relation=rel, levels=levels)["code"]
             self.t[who] = self.call(None, "join", code=code, name=name, username="demo_" + who, password=PASSWORD)["token"]
         self.ids.update({who: self.state(who)["me"]["id"] for who in self.t})
 
@@ -156,10 +156,56 @@ class Demo:
         call("omar", "post", kind="request", text="حد يشغّل السخان قبل ما أوصل", target=None)
         call("mona", "post", kind="lunch", text="كشري")
         call("omar", "question_ask", text="لو معانا أسبوع أجازة، نقضيه فين؟")
-        call("omar", "invite_create", label="تيتة أم عمر", role="member", levels={"money": 0})
+        call("omar", "invite_create", label="تيتة أم عمر", role="member", relation="grandma", levels={"money": 0})
+        self.roles()
         self.clock = dt.datetime.now()  # شغالة دلوقتي بجد، مش بوقت العيلة التجريبية
         call("omar", "quiet_start", minutes=60)
         call("laila", "quiet_join", id=self.state("omar")["quiet"]["id"])
+
+    def roles(self):
+        """ماما وبابا والأولاد. الأماكن نقط عامة في القاهرة، مش بيت حد"""
+        call, ids = self.call, self.ids
+        home, school, club = (30.0444, 31.2357), (30.0561, 31.2394), (30.0626, 31.2197)
+        spot = lambda p, dx=0.0, dy=0.0: {"lat": p[0] + dy, "lng": p[1] + dx}
+        call("mona", "place_save", name="البيت", icon="🏠", radius=200, home=True, leave=True, arrive=True, **spot(home))
+        call("mona", "place_save", name="المدرسة", icon="🏫", radius=250, leave=True, arrive=True, **spot(school))
+        call("omar", "place_save", name="النادي", icon="⚽", radius=300, arrive=True, kids=[ids["yousef"]], **spot(club))
+        call("omar", "place_save", name="المنطقة كلها", icon="🗺️", radius=4000, leave=True, **spot(home))
+        for who in ("yousef", "laila"):
+            call(who, "share_set", on=True)
+            call(who, "location", acc=18, battery=80, **spot(home, dy=.0002))
+        self.day(0, 13)
+        call("yousef", "location", acc=22, battery=34, **spot(school, dy=.0004))
+        call("laila", "location", acc=15, battery=71, **spot(home, dx=.0003))
+        call("omar", "status_set", where="out", label="الشغل")
+        call("mona", "status_set", where="home")
+        t = self.real.date()
+        late = int(min(dt.datetime.combine(t, dt.time(20)), self.clock + dt.timedelta(hours=5)).timestamp())
+        call("yousef", "ask_add", ask="outing", title="النادي", who="صحابه في الفصل", until=max(late, common.ts() + 3600))
+        call("laila", "ask_add", ask="money", title="ألوان مية للرسم", amount=60)
+        call("omar", "allowance_set", user=ids["yousef"], amount=150, every_days=7, due=self.ahead(0))
+        call("omar", "allowance_set", user=ids["laila"], amount=80, every_days=7, due=self.ahead(3))
+        call("omar", "allowance_give", user=ids["laila"])
+        call("mona", "purse_add", user=ids["yousef"], amount=50, note="شاطر في الامتحان")
+        for title, icon, points in (("أختار فيلم السهرة", "🎬", 25), ("ساعة لعب زيادة", "🎮", 40), ("خروجة ليك لوحدك", "🍕", 150)):
+            call("mona", "reward_save", title=title, icon=icon, points=points)
+        call("mona", "bonus_add", user=ids["laila"], points=10, note="ساعدت في السفرة من غير ما حد يقول")
+        d = self.real.isoweekday()
+        call("mona", "routine_save", user=ids["laila"], title="سباحة", icon="🏊", weekdays=[d, (d + 2) % 7 + 1], time="17:00", place="النادي", driver=ids["omar"])
+        call("mona", "routine_save", user=ids["yousef"], title="درس رياضة", icon="📐", weekdays=[d], time="18:30", place="", driver=None)
+        call("yousef", "routine_save", user=ids["yousef"], title="كورة", icon="⚽", weekdays=[d % 7 + 1], time="16:00", place="النادي", driver=None)
+        dishes = {r["name"]: r["id"] for r in self.state("mona")["recipes"]}
+        for n, dish in enumerate(("كشري", "مكرونة بشاميل", "سمك مشوي", None, "شوربة عدس")):
+            if dish:
+                call("mona", "menu_set", date=self.ahead(n), text=dish, recipe=dishes.get(dish))
+        call("yousef", "wish_add", text="بيتزا في البيت")
+        call("omar", "profile_set", phone="0100 000 0001", sizes={"top": "XL", "shoes": "44"})
+        call("mona", "profile_set", phone="0100 000 0002", sizes={"top": "L", "shoes": "39", "note": "بتحب الألوان الهادية"})
+        call("mona", "profile_set", user=ids["laila"], sizes={"top": "10 سنين", "bottom": "10 سنين", "shoes": "34"})
+        call("yousef", "dayoff_add", user=ids["mona"], date=self.ahead(1), jobs=["الغدا", "المواعين", "ترتيب الصالة", "الطلبات"])
+        jobs = self.state("omar")["dayoff"][0]["jobs"]
+        call("yousef", "dayoff_take", id=jobs[1]["id"])
+        call("omar", "dayoff_take", id=jobs[0]["id"])
 
     def entry(self, section, title):
         return next(e["id"] for e in self.state("omar")["entries"][section] if e["title"] == title)
