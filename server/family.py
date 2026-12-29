@@ -1,4 +1,5 @@
 """بيانات عيلة واحدة، في ملف لوحدها. الكود هنا عمره ما بيشوف ملف عيلة تانية."""
+import contextlib
 import datetime as dt
 import itertools
 import json
@@ -62,6 +63,18 @@ class FamilyData(Bond, Custom):
     def version(self):
         """رقم بيتغير مع أي كتابة، منا أو من نسخة تانية من السيرفر على نفس الملف"""
         return self.id, self.db.total_changes, self.db.execute("PRAGMA data_version").fetchone()[0]
+
+    @contextlib.contextmanager
+    def reading(self):
+        """قفل واحد للقراية كلها بدل قفل وفتح للملف مع كل سطر: أسرع، والرد كله من نفس اللحظة"""
+        if self.db.in_transaction:
+            yield
+            return
+        self.db.execute("BEGIN")
+        try:
+            yield
+        finally:
+            self.db.rollback()
 
     def q(self, sql, *a):
         return [dict(r) for r in self.db.execute(sql, a)]
@@ -149,7 +162,8 @@ class FamilyData(Bond, Custom):
                 self.x("INSERT INTO notifications(user,title,body,at) VALUES(?,?,?,?)", m["id"], title, body, ts())
 
     def notifications(self, uid, after):
-        return {"items": self.q("SELECT id,title,body FROM notifications WHERE user=? AND id>? ORDER BY id LIMIT 30", uid, after)}
+        return {"items": self.q("SELECT id,title,body FROM notifications WHERE user=? AND id>? ORDER BY id LIMIT 30", uid, after),
+                "last": self.q("SELECT COALESCE(MAX(id),0) n FROM notifications")[0]["n"]}
 
     def tick(self, members):
         """تنبيهات الصبح: أول حد تطبيقه يسأل بعد 9 بيشغّلها للعيلة كلها، مرة في اليوم"""

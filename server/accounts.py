@@ -258,21 +258,23 @@ class App:
     def state(self, u):
         fam, members = self.data(u["family"]), self.members(u["family"])
         fam.tick(members)
-        s = fam.state(u["id"], members)
-        manager = u["role"] != "member"
-        s["me"] = {k: u[k] for k in ("id", "name", "role", "username")}
-        if u["role"] == "owner":
-            s["me"]["has_recovery"] = bool(self.q("SELECT 1 FROM recovery WHERE user=?", u["id"]))
-        s["family"] = {"name": self.q("SELECT name FROM families WHERE id=?", u["family"])[0]["name"]}
-        s["people"] = [{"id": m["id"], "name": m["name"], "role": m["role"],
-                        **({"username": m["username"], "levels": fam.levels(m["id"])} if manager else {})} for m in members]
-        if manager:
-            s["invites"] = self.q("SELECT id,label,role,expires FROM invites WHERE family=? AND expires>? ORDER BY id DESC",
-                                  u["family"], int(time.time()))
-            s["manage"] = [{k: x[k] for k in ("id", "template", "title", "icon", "enabled")} for x in fam.sections()]
-        # بصمة: التطبيق بيبعتها المرة الجاية، ولو مفيش جديد السيرفر بيرد بكلمة واحدة بدل كل البيانات
-        s["tag"] = digest(json.dumps(s, sort_keys=True))[:16]
-        self.seen[u["id"]] = self.version(fam), s["tag"]
+        with fam.reading():
+            s = fam.state(u["id"], members)
+            manager = u["role"] != "member"
+            s["me"] = {k: u[k] for k in ("id", "name", "role", "username")}
+            if u["role"] == "owner":
+                s["me"]["has_recovery"] = bool(self.q("SELECT 1 FROM recovery WHERE user=?", u["id"]))
+            s["family"] = {"name": self.q("SELECT name FROM families WHERE id=?", u["family"])[0]["name"]}
+            s["people"] = [{"id": m["id"], "name": m["name"], "role": m["role"],
+                            **({"username": m["username"], "levels": fam.levels(m["id"])} if manager else {})} for m in members]
+            if manager:
+                s["invites"] = self.q("SELECT id,label,role,expires FROM invites WHERE family=? AND expires>? ORDER BY id DESC",
+                                      u["family"], int(time.time()))
+                s["manage"] = [{k: x[k] for k in ("id", "template", "title", "icon", "enabled")} for x in fam.sections()]
+                s["defaults"] = {r: fam.default_levels(r) for r in ("member", "admin")}
+            # بصمة: التطبيق بيبعتها المرة الجاية، ولو مفيش جديد السيرفر بيرد بكلمة واحدة بدل كل البيانات
+            s["tag"] = digest(json.dumps(s, sort_keys=True))[:16]
+            self.seen[u["id"]] = self.version(fam), s["tag"]
         self.seen.move_to_end(u["id"])
         while len(self.seen) > 5000:
             self.seen.popitem(last=False)
@@ -287,11 +289,15 @@ class App:
         u = self.user(token)
         fam = self.data(u["family"])
         if name == "state":
+            # التنبيهات الجديدة بتيجي مع نفس الطلب، بدل طلب تاني كل مرة
+            fam.tick(self.members(u["family"]))
+            news = {"news": fam.notifications(u["id"], integer(args, "after"))["items"]} if args.get("after") else {}
             # أغلب الطلبات «فيه جديد؟» والرد لأ، فمانبنيش كل البيانات عشان نقول لأ
-            if args.get("have") and self.seen.get(u["id"]) == (self.version(fam), args["have"]):
-                return {"same": True}
+            have = args.get("have")
+            if have and self.seen.get(u["id"]) == (self.version(fam), have):
+                return {"same": True, **news}
             s = self.state(u)
-            return {"same": True} if args.get("have") == s["tag"] else s
+            return {"same": True, **news} if have == s["tag"] else {**s, **news}
         if name == "notifications":
             fam.tick(self.members(u["family"]))
             return fam.notifications(u["id"], integer(args, "after") if args.get("after") else 0)

@@ -158,10 +158,11 @@ def main():
     ap.add_argument("--beta-code")
     a = ap.parse_args()
     srv = ThreadingHTTPServer(("0.0.0.0" if a.lan else "127.0.0.1", a.port), handler(App(a.data, a.beta_code), Path(a.web).resolve()))
-    print(f"Families server: http://127.0.0.1:{a.port}", flush=True)
+    port = srv.server_address[1]  # --port 0 بيختار بورت فاضي
+    print(f"Families server: http://127.0.0.1:{port}", flush=True)
     if a.lan:
         for ip in lan_addresses():
-            print(f"From a phone on the same Wi-Fi: http://{ip}:{a.port}", flush=True)
+            print(f"From a phone on the same Wi-Fi: http://{ip}:{port}", flush=True)
     srv.serve_forever()
 
 

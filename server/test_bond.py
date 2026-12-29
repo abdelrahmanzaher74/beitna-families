@@ -323,6 +323,17 @@ class MorningTest(BondBase):
         self.app = first
         self.assertIn("posts", self.call(f"state?have={s['tag']}", None, self.b))
 
+    def test_news_with_state(self):
+        s = self.state(self.a)
+        self.assertNotIn("news", s)
+        last = self.call("notifications?after=0", None, self.a)["last"]
+        self.call("thanks_add", {"target": self.ids[0], "text": "x"}, self.b)
+        full = self.call(f"state?have={s['tag']}&after={last}", None, self.a)
+        self.assertEqual(([n["title"] for n in full["news"]], len(full["thanks"])), (["mona بيشكرك 💛"], 1))
+        again = self.call(f"state?have={full['tag']}&after={last}", None, self.a)  # مفيش جديد في البيانات بس التنبيه يوصل
+        self.assertEqual((again["same"], len(again["news"])), (True, 1))
+        self.assertEqual(self.call(f"state?have={full['tag']}&after={full['news'][-1]['id']}", None, self.a), {"same": True, "news": []})
+
     def test_gzip(self):
         import gzip
         import server

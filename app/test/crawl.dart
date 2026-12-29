@@ -1,0 +1,209 @@
+// الأدوات المشتركة لاختبارات الشاشات: عيلة تجريبية من السيرفر الحقيقي، وزاحف بيدوس على كل زرار.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:beitna/main.dart';
+import 'package:beitna/store.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+late Json states;
+final shots = Platform.environment['SHOTS'];
+
+Future<void> font(String family, String path) async {
+  final f = File(path);
+  if (f.existsSync()) await (FontLoader(family)..addFont(f.readAsBytes().then((b) => ByteData.sublistView(b)))).load();
+}
+
+/// ردود السيرفر لكل واحد في العيلة التجريبية
+Future<void> prepare() async {
+  final dir = Directory.systemTemp.createTempSync('beitna');
+  final out = File('${dir.path}/states.json');
+  final r = Process.runSync('python', ['-X', 'utf8', '../server/demo.py', '--states', out.path]);
+  if (r.exitCode != 0) fail('demo.py: ${r.stderr}');
+  states = jsonDecode(out.readAsStringSync());
+  dir.deleteSync(recursive: true);
+  // خط عربي حقيقي، لأن خط الاختبار مربعات أعرض من الكلام
+  await font('Roboto', 'C:/Windows/Fonts/segoeui.ttf');
+}
+
+/// سيرفر بيوافق على كل حاجة، عشان نشوف الشاشات اللي بعد «حفظ». الرفض والغلط بيتجربوا في server_test.
+MockClient yes(String? who) => MockClient((q) async {
+      final name = q.url.path.split('/').last;
+      final Json out = switch (name) {
+        'info' => {'app': 'beitna-families', 'beta': true},
+        'state' => who == null ? states['new'] : {'same': true},
+        'memories' => {'memories': []},
+        'invite_info' => {'family': 'بيت عمر ومنى', 'label': 'تيتة', 'role': 'member'},
+        'signup' || 'join' || 'login' || 'reset' => {'token': 'x', 'recovery': 'ABCD-EFGH-JKMN-PQRS'},
+        'notifications' => {'items': [], 'last': 0},
+        _ => {
+            'state': states[who ?? 'new'], 'code': 'ABCD-EFGH-JKMN', 'days': 7, 'username': 'demo_x', 'recovery': 'ABCD-EFGH-JKMN-PQRS',
+            'section': 'c1', 'parsed': [{'name': 'طماطم', 'qty': 2, 'unit': 'كيلو', 'place': 'fridge', 'price': 30}],
+          },
+      };
+      return http.Response.bytes(utf8.encode(jsonEncode(out)), 200);
+    });
+
+Future<void> as(String? who, Future<void> Function() body) async {
+  try {
+    await http.runWithClient(body, () => yes(who));
+  } finally {
+    timeDilation = 1;
+  }
+}
+
+Future<Store> start(WidgetTester t, String? who, {double width = 360, double text = 1, double height = 7000}) async {
+  t.view
+    ..devicePixelRatio = 1
+    ..physicalSize = Size(width, height);
+  t.platformDispatcher.textScaleFactorTestValue = text;
+  timeDilation = .02; // الحركات بتخلص في لقطة
+  addTearDown(t.view.reset);
+  addTearDown(t.platformDispatcher.clearAllTestValues);
+  SharedPreferences.setMockInitialValues({'base': 'http://127.0.0.1:1', if (who != null) ...{'token': 'x', 'state-1': jsonEncode(states[who])}});
+  final s = Store(await SharedPreferences.getInstance());
+  addTearDown(s.stop);
+  await t.pumpWidget(BeitnaApp(s));
+  await t.pumpAndSettle();
+  return s;
+}
+
+List<Element> buttons() => find
+    .byWidgetPredicate((w) =>
+        (w is InkResponse && w.onTap != null) || (w is Checkbox && w.onChanged != null) || (w is Switch && w.onChanged != null))
+    .evaluate()
+    .where((e) => ModalRoute.of(e)?.isCurrent ?? false)
+    .toList();
+
+String label(Element e) {
+  final out = <String>[];
+  void walk(Element x) {
+    final w = x.widget;
+    if (w is Text) out.add(w.data ?? '');
+    if (w is Icon) out.add('icon ${w.icon?.codePoint}');
+    x.visitChildren(walk);
+  }
+
+  walk(e);
+  return out.isEmpty ? '${e.widget.runtimeType}' : out.take(3).join(' ');
+}
+
+class Crawl {
+  Crawl(this.t, this.who, this.s);
+  final WidgetTester t;
+  final String who;
+  final Store s;
+  final seen = <String>{};
+  int taps = 0;
+
+  Future<void> settle(String name) async {
+    await t.pumpAndSettle();
+    final error = t.takeException();
+    if (error != null) fail('$who: $name\n$error');
+  }
+
+  bool inTabBar(Element e) => e.findAncestorWidgetOfExactType<TabBar>() != null;
+
+  Future<void> tap(Element e, String name) async {
+    expect(++taps, lessThan(4000), reason: 'لفّ في دايرة: $name');
+    final box = e.renderObject as RenderBox;
+    await t.tapAt(box.localToGlobal(box.size.center(Offset.zero)));
+    await settle(name);
+  }
+
+  /// بترجع true لو الصفحة قفلت نفسها ولسه فيها زراير ما اتجربتش (زي «رجوع» في رسالة تأكيد)
+  Future<bool> page(String path, int depth, {bool tabContent = false}) async {
+    var all = buttons();
+    if (all.isEmpty) return false;
+    if (!tabContent && all.any(inTabBar)) {
+      final n = all.where(inTabBar).length;
+      for (var i = 0; i < n; i++) {
+        final e = buttons().where(inTabBar).elementAt(i), name = '$path > ${label(e)}';
+        seen.add(name);
+        await tap(e, name);
+        await page(name, depth, tabContent: true);
+      }
+      return false;
+    }
+    final here = ModalRoute.of(all.first)!;
+    var labels = all.map(label).toList();
+    bool skip(Element e, String text) =>
+        (text == 'خروج' && path.contains('خروج')) || // الخروج نفسه في server_test
+        inTabBar(e) ||
+        e.findAncestorWidgetOfExactType<NavigationBar>() != null ||
+        seen.contains('$path > $text');
+
+    for (var i = 0; i < all.length; i++) {
+      var e = all[i];
+      final text = labels[i], name = '$path > $text';
+      if (skip(e, text)) continue;
+      seen.add(name);
+      final left = [for (var k = 0; k < all.length; k++) if (!skip(all[k], labels[k])) labels[k]];
+      for (var again = true, round = 0; again && round < 8; round++) {
+        again = false;
+        await tap(e, name);
+        if (!here.isActive || s.token == null) return left.isNotEmpty; // الزرار قفل الصفحة دي نفسها
+        for (var n = 0; !here.isCurrent && n < 6; n++) {
+          final pick = [DatePickerDialog, TimePickerDialog].map(find.byType).where((f) => f.evaluate().isNotEmpty).firstOrNull;
+          if (pick != null) {
+            await t.tap(find.descendant(of: pick, matching: find.byType(TextButton)).last); // موافق
+          } else {
+            if (depth > 0 && n == 0) again = await page(name, depth - 1);
+            if (here.isCurrent || !here.isActive) break;
+            t.state<NavigatorState>(find.byType(Navigator).first).pop();
+          }
+          await settle('$name (رجوع)');
+        }
+        if (!here.isActive) return left.isNotEmpty;
+        if (!again) break;
+        final same = buttons().where((x) => label(x) == text).firstOrNull;
+        if (same == null) break;
+        e = same;
+      }
+      // الصفحة اتغيرت بعد الضغطة: نبص عليها من الأول، واللي اتداس عليه مش هيتكرر
+      final before = labels.join('|');
+      all = buttons();
+      labels = all.map(label).toList();
+      if (labels.join('|') != before) i = -1;
+    }
+    return false;
+  }
+}
+
+const tabs = ['النهاردة', 'لمّتنا', 'البيت', 'العيلة'];
+Finder tabButton(String name) => find.descendant(of: find.byType(NavigationBar), matching: find.text(name));
+
+/// كل زراير التابات دي، بعين الشخص ده. must: حاجات لازم الزاحف يكون وصلها، عشان مايعدّيش وهو مش شايف
+void crawl(String who, {double width = 360, double text = 1, List<String> only = tabs, List<String> must = const []}) =>
+    testWidgets('كل زراير $who في ${only.join('، ')} على عرض $width وخط $text', semanticsEnabled: false, (t) => as(who, () async {
+          final s = await start(t, who, width: width, text: text);
+          final c = Crawl(t, who, s), clock = Stopwatch()..start();
+          for (final tab in only) {
+            await t.tap(tabButton(tab));
+            await c.settle(tab);
+            await c.page(tab, 3);
+          }
+          debugPrint('$who ${only.first}: ${c.taps} ضغطة في ${clock.elapsed.inSeconds} ثانية');
+          for (final m in must) {
+            expect(c.seen.any((x) => x.contains(m)), isTrue, reason: 'الزاحف ماوصلش لـ«$m»');
+          }
+        }));
+
+Future<void> shoot(WidgetTester t, String name) async {
+  if (shots == null) return;
+  final layer = RendererBinding.instance.renderViews.first.debugLayer! as OffsetLayer;
+  final size = t.view.physicalSize;
+  await t.runAsync(() async {
+    final image = await layer.toImage(Offset.zero & size, pixelRatio: 2);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    File('$shots/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
+  });
+}
