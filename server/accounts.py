@@ -273,7 +273,7 @@ class App:
             if manager:
                 s["invites"] = self.q("SELECT id,label,role,expires FROM invites WHERE family=? AND expires>? ORDER BY id DESC",
                                       u["family"], int(time.time()))
-                s["manage"] = [{k: x[k] for k in ("id", "template", "title", "icon", "enabled")} for x in fam.sections()]
+                s["manage"] = fam.managed(u)
                 s["defaults"] = {r: fam.default_levels(r) for r in ("member", "admin")}
             # بصمة: التطبيق بيبعتها المرة الجاية، ولو مفيش جديد السيرفر بيرد بكلمة واحدة بدل كل البيانات
             s["tag"] = digest(json.dumps(s, sort_keys=True))[:16]
@@ -388,7 +388,7 @@ class App:
                 had = (current or {}).get(k, 0)
                 if v > mine[k] and v > had:
                     if k in raw:
-                        raise ApiError(f"ماتقدرش تدي صلاحية على {titles[k]} أعلى من اللي معاك", 403)
+                        raise ApiError(f"ماتقدرش تدي صلاحية على {titles[k] if mine[k] else 'القسم ده'} أعلى من اللي معاك", 403)
                     out[k] = mine[k]
         return out
 

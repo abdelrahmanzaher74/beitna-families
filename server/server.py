@@ -11,6 +11,7 @@ import os
 import socket
 import threading
 import time
+import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -160,6 +161,10 @@ def wsgi(make_app, backups=None, zone="Africa/Cairo"):
     return application
 
 
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"  # على ويندوز دي بتسمح لسيرفرين على نفس البورت، والطلبات بتتوزع عليهم عشوائي
+
+
 def lan_addresses():
     try:
         return sorted({i[4][0] for i in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)} - {"127.0.0.1"})
@@ -167,7 +172,7 @@ def lan_addresses():
         return []
 
 
-def main():
+def main(args=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--lan", action="store_true", help="يفتح لأي جهاز على نفس الواي فاي")
@@ -175,15 +180,21 @@ def main():
     ap.add_argument("--web", default=str(HERE / "web"))
     ap.add_argument("--beta-code")
     ap.add_argument("--backups", help="فولدر النسخة الاحتياطية اليومية")
-    a = ap.parse_args()
+    ap.add_argument("--open", action="store_true", help="يفتح المتصفح لوحده")
+    a = ap.parse_args(args)
     app = App(a.data, a.beta_code)
     app.daily = a.backups and Daily(a.data, a.backups)
-    srv = ThreadingHTTPServer(("0.0.0.0" if a.lan else "127.0.0.1", a.port), handler(app, Path(a.web).resolve()))
+    try:
+        srv = Server(("0.0.0.0" if a.lan else "127.0.0.1", a.port), handler(app, Path(a.web).resolve()))
+    except OSError:
+        raise SystemExit(f"Port {a.port} is already in use. Close the other server window and try again.")
     port = srv.server_address[1]  # --port 0 بيختار بورت فاضي
     print(f"Families server: http://127.0.0.1:{port}", flush=True)
     if a.lan:
         for ip in lan_addresses():
             print(f"From a phone on the same Wi-Fi: http://{ip}:{port}", flush=True)
+    if a.open:
+        webbrowser.open(f"http://127.0.0.1:{port}")
     srv.serve_forever()
 
 

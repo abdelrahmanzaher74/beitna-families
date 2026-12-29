@@ -7,8 +7,8 @@ import base64
 import binascii
 import datetime as dt
 
-from common import ApiError, choice, date, day_in, integer, midnight, now, short, text, today, ts, week_start
-from ideas import CHALLENGES, QUESTIONS, RAMADAN
+from common import DAY, ApiError, choice, date, day_in, integer, midnight, short, text, today, ts, week_start
+from ideas import CHALLENGES, OPENERS, QUESTIONS, RAMADAN
 from seasons import MOVING, SEASONS, ramadan_day, season_date
 
 BOND_ACTIONS = dict.fromkeys((
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS capsules(id INTEGER PRIMARY KEY AUTOINCREMENT, by INT
 CREATE TABLE IF NOT EXISTS asked(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT, by INTEGER);
 CREATE TABLE IF NOT EXISTS answers(day TEXT, user INTEGER, text TEXT, at INTEGER, PRIMARY KEY(day, user));
 CREATE TABLE IF NOT EXISTS gather(day TEXT, user INTEGER, status TEXT, PRIMARY KEY(day, user));
-CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY AUTOINCREMENT, by INTEGER, title TEXT, place TEXT, note TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY AUTOINCREMENT, by INTEGER, title TEXT, place TEXT, note TEXT, at INTEGER, every INTEGER);
 CREATE TABLE IF NOT EXISTS votes(plan INTEGER, user INTEGER, vote TEXT, PRIMARY KEY(plan, user));
 CREATE TABLE IF NOT EXISTS occasions(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, kind TEXT, month INTEGER, day INTEGER, year INTEGER, person INTEGER, by INTEGER, code TEXT);
 CREATE TABLE IF NOT EXISTS relatives(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, phone TEXT, every_days INTEGER, since TEXT, by INTEGER);
@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS prefs(user INTEGER PRIMARY KEY, daily INTEGER);
 GATHER = {"yes", "late", "no"}
 # الجمل كلها بتنفع للراجل والست: «شكر من منى» مش «منى بيشكرك»
 VOTES = {"yes": "هاجي", "maybe": "يمكن", "no": "مش هقدر"}
+REPEATS = (0, 7, 14, 28)  # بالأسابيع، عشان تفضل في نفس اليوم
 OCCASIONS = {"birthday": "عيد ميلاد", "anniversary": "عيد جواز", "other": "مناسبة"}
 
 # كل حاجة بتزوّد الشجرة كام، وأقصى عدد يتحسب في الأسبوع
@@ -163,11 +164,25 @@ class Bond:
         when = integer(d, "at")
         if not ts() - 3600 <= when <= ts() + 2 * 366 * 86400:
             raise ApiError("اختار ميعاد جاي")
-        title = text(d, "title", 80)
-        pid = self.x("INSERT INTO plans(by,title,place,note,at) VALUES(?,?,?,?,?)", u["id"], title,
-                     text(d, "place", 80, False), text(d, "note", 300, False), when).lastrowid
+        title, every = text(d, "title", 80), d.get("every") or 0
+        if every not in REPEATS:
+            raise ApiError("اختار بتتكرر كل قد إيه")
+        if self.q("SELECT COUNT(*) n FROM plans WHERE at>?", ts() - DAY)[0]["n"] >= 50:
+            raise ApiError("فيه 50 لمّة في القايمة. الغي حاجة منهم الأول")
+        pid = self.x("INSERT INTO plans(by,title,place,note,at,every) VALUES(?,?,?,?,?,?)", u["id"], title,
+                     text(d, "place", 80, False), text(d, "note", 300, False), when, every).lastrowid
         self.x("INSERT INTO votes VALUES(?,?,'yes')", pid, u["id"])
         self.notify(members, u["id"], None, f"دعوة للمّة من {u['name']} 🎈", title)
+
+    def next_plan(self, p):
+        """اللمّة الثابتة: المرة الجاية في نفس اليوم والساعة، والكل يرد من جديد"""
+        when = dt.datetime.fromtimestamp(p["at"]) + dt.timedelta(p["every"])
+        while when.timestamp() <= ts():  # لو العيلة غابت، المواعيد اللي فاتت بتتعدى
+            when += dt.timedelta(p["every"])
+        self.x("INSERT INTO plans(by,title,place,note,at,every) VALUES(?,?,?,?,?,?)",
+               p["by"], p["title"], p["place"], p["note"], int(when.timestamp()), p["every"])
+        self.x("UPDATE plans SET every=0 WHERE id=?", p["id"])
+        return when
 
     def plan(self, d):
         p = self.q("SELECT * FROM plans WHERE id=?", integer(d, "id"))
@@ -185,10 +200,11 @@ class Bond:
     def do_plan_delete(self, u, d, lv, members):
         p = self.plan(d)
         self.need_author(u, p["by"])
+        again = self.next_plan(p) if d.get("once") and p["every"] else None
         self.x("DELETE FROM plans WHERE id=?", p["id"])
         self.x("DELETE FROM votes WHERE plan=?", p["id"])
         if p["at"] > ts():
-            self.notify(members, u["id"], None, "لمّة اتلغت", p["title"])
+            self.notify(members, u["id"], None, "لمّة اتلغت", p["title"] + (f". المرة الجاية {short(again.date())}" if again else ""))
 
     # ---------- مناسبات ----------
     def do_occasion_save(self, u, d, lv, members):
@@ -266,6 +282,8 @@ class Bond:
             r["calls"] = self.q("SELECT user,note,at FROM calls WHERE relative=? ORDER BY id DESC LIMIT 5", r["id"])
             last = dt.date.fromtimestamp(r["calls"][0]["at"]) if r["calls"] else dt.date.fromisoformat(r["since"])
             r["left"] = (last + dt.timedelta(r["every_days"]) - t).days
+            # سؤال يفتح الكلام. بيتغير بعد كل مكالمة
+            r["ask"] = OPENERS[(r["id"] * 7 + self.q("SELECT COUNT(*) n FROM calls WHERE relative=?", r["id"])[0]["n"]) % len(OPENERS)]
         return sorted(out, key=lambda r: (r["left"], r["name"]))
 
     # ---------- شكرًا ----------
@@ -521,11 +539,15 @@ class Bond:
                             f"{name} {'بكرة' if left == 1 else 'بعد 3 أيام'} 🎁", "لسه فيه وقت لمفاجأة صغيرة")
         for r in self.relatives_state(t):
             if r["left"] <= 0 and r["left"] % 3 == 0:  # نفكّر كل 3 أيام، مش كل يوم
-                self.notify(members, None, None, f"بقالنا كتير ماكلمناش {r['name']} 📞", "مين هيتصل النهاردة؟")
+                self.notify(members, None, None, f"بقالنا كتير ماكلمناش {r['name']} 📞", f"مين هيتصل النهاردة؟ اسألوا مثلًا: {r['ask']}")
+        for p in self.q("SELECT * FROM plans WHERE every>0 AND at<?", midnight(t)):
+            self.next_plan(p)
         a = midnight(t + dt.timedelta(1))
         for p in self.q("SELECT * FROM plans WHERE at>=? AND at<?", a, a + 86400):
-            no = {v["user"] for v in self.q("SELECT user FROM votes WHERE plan=? AND vote='no'", p["id"])}
-            self.notify([m for m in members if m["id"] not in no], None, None, "بكرة لمّتنا 🎈", p["title"])
+            votes = {v["user"]: v["vote"] for v in self.q("SELECT user,vote FROM votes WHERE plan=?", p["id"])}
+            for m in members:
+                if votes.get(m["id"]) != "no":
+                    self.notify([m], None, None, "بكرة لمّتنا 🎈", p["title"] + ("" if m["id"] in votes else ". مستنيين ردك"))
 
     # ---------- مساعدات ----------
     def need_manager(self, u):

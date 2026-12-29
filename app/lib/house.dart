@@ -120,7 +120,6 @@ class _ManagePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final all = s.list('manage');
-    bool mine(Json x) => s.isOwner || s.can(x['id']);
     return ReorderableListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
       header: const Padding(
@@ -144,8 +143,8 @@ class _ManagePage extends StatelessWidget {
                 leading: Text(x['icon'], style: const TextStyle(fontSize: 26)),
                 title: Text(x['title']),
                 subtitle: templates[x['template']] == null ? null : Text(templates[x['template']]!.$1),
-                trailing: Switch(value: x['enabled'] == 1, onChanged: mine(x) ? (v) => run(context, s, 'section_update', {'id': x['id'], 'enabled': v}) : null),
-                onTap: mine(x) ? () => sheet(context, 'تعديل القسم', (_) => _RenameForm(s, x)) : null,
+                trailing: Switch(value: x['enabled'] == 1, onChanged: x['edit'] ? (v) => run(context, s, 'section_update', {'id': x['id'], 'enabled': v}) : null),
+                onTap: x['edit'] ? () => sheet(context, 'تعديل القسم', (_) => _RenameForm(s, x)) : null,
               ),
             ),
           ),

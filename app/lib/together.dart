@@ -104,6 +104,14 @@ class _Plans extends StatelessWidget {
     ]);
   }
 
+  Future<void> _cancel(BuildContext context, Json p) => sheet(
+      context,
+      'نلغي «${p['title']}»؟',
+      (c) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            FilledButton.tonal(onPressed: () => _cancelPlan(c, s, p, once: true), child: const Text('المرة دي بس')),
+            TextButton(onPressed: () => _cancelPlan(c, s, p, once: false), child: const Text('كل المرات الجاية', style: TextStyle(color: tomato))),
+          ]));
+
   Widget _plan(BuildContext context, Json p) {
     final votes = Json.from(p['votes']), over = at(p['at']).isBefore(DateTime.now());
     List<int> who(String v) => [for (final x in votes.entries) if (x.value == v) int.parse(x.key)];
@@ -116,9 +124,12 @@ class _Plans extends StatelessWidget {
                 tooltip: 'الغي اللمّة',
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.close, size: 20, color: Colors.black45),
-                onPressed: () => askAndRun(context, s, 'نلغي «${p['title']}»؟', 'الغيها', 'plan_delete', {'id': p['id']})),
+                onPressed: () => p['every'] > 0
+                    ? _cancel(context, p)
+                    : askAndRun(context, s, 'نلغي «${p['title']}»؟', 'الغيها', 'plan_delete', {'id': p['id']})),
         ]),
         Text([when(at(p['at'])), if ('${p['place']}'.isNotEmpty) '📍 ${p['place']}'].join('، '), style: const TextStyle(color: teal, fontWeight: FontWeight.w600)),
+        if (p['every'] > 0) Text('🔁 ${every(p['every'])}', style: faded),
         if ('${p['note']}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(tidy(p['note']), style: faded)),
         const SizedBox(height: 8),
         if (over)
@@ -138,6 +149,11 @@ class _Plans extends StatelessWidget {
   }
 }
 
+Future<void> _cancelPlan(BuildContext context, Store s, Json p, {required bool once}) async {
+  final nav = Navigator.of(context);
+  if (await run(context, s, 'plan_delete', {'id': p['id'], 'once': once})) nav.pop();
+}
+
 Future<void> newPlan(BuildContext context, Store s) => sheet(context, 'لمّة جديدة', (_) => _PlanForm(s));
 
 class _PlanForm extends StatefulWidget {
@@ -149,18 +165,9 @@ class _PlanForm extends StatefulWidget {
 
 class _PlanFormState extends State<_PlanForm> {
   final title = TextEditingController(), place = TextEditingController(), note = TextEditingController();
-  late DateTime day = dayOf(DateTime.now()).add(const Duration(days: 1, hours: 2));
+  DateTime day = nextFriday(DateTime.now()); // أسهل يوم يتجمعوا فيه
   TimeOfDay time = const TimeOfDay(hour: 18, minute: 0);
-
-  @override
-  void initState() {
-    super.initState();
-    // أقرب جمعة: أسهل يوم يتجمعوا فيه
-    while (day.weekday != DateTime.friday) {
-      day = day.add(const Duration(days: 1));
-    }
-    day = dayOf(day);
-  }
+  int repeat = 0;
 
   @override
   void dispose() {
@@ -177,6 +184,14 @@ class _PlanFormState extends State<_PlanForm> {
       TextField(controller: title, decoration: const InputDecoration(labelText: 'هنعمل إيه؟')),
       const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 4, children: [
+        ActionChip(
+            label: const Text('غدا الجمعة كل أسبوع'),
+            onPressed: () => setState(() {
+                  title.text = 'غدا الجمعة';
+                  day = nextFriday(DateTime.now());
+                  time = const TimeOfDay(hour: 14, minute: 0);
+                  repeat = 7;
+                })),
         for (final t in ['زيارة عائلية', 'خروجة', 'فيلم في البيت', 'أكلة برا'])
           ActionChip(label: Text(t), onPressed: () => setState(() => title.text = t)),
       ]),
@@ -202,6 +217,8 @@ class _PlanFormState extends State<_PlanForm> {
                 },
                 child: Text(clock(whenAt)))),
       ]),
+      const SizedBox(height: 10),
+      Pick({for (final d in const [0, 7, 14, 28]) d: every(d)}, repeat, (v) => setState(() => repeat = v)),
       const SizedBox(height: 12),
       TextField(controller: place, decoration: const InputDecoration(labelText: 'فين؟ (اختياري)')),
       const SizedBox(height: 12),
@@ -211,7 +228,7 @@ class _PlanFormState extends State<_PlanForm> {
           onPressed: () async {
             final nav = Navigator.of(context);
             if (await run(context, widget.s, 'plan_add',
-                {'title': title.text, 'place': place.text, 'note': note.text, 'at': whenAt.millisecondsSinceEpoch ~/ 1000}, ok: 'العيلة كلها عرفت')) {
+                {'title': title.text, 'place': place.text, 'note': note.text, 'at': whenAt.millisecondsSinceEpoch ~/ 1000, 'every': repeat}, ok: 'العيلة كلها عرفت')) {
               nav.pop();
             }
           },
@@ -465,6 +482,8 @@ class _Relatives extends StatelessWidget {
           Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text('${s.nameOf(c['user'])}، ${when(at(c['at']))}${'${c['note']}'.isEmpty ? '' : ': ${tidy(c['note'])}'}', style: faded)),
+        const SizedBox(height: 6),
+        Text('اسألوا مثلًا: ${r['ask']}', style: const TextStyle(color: teal, height: 1.4)),
         const SizedBox(height: 8),
         Wrap(spacing: 8, children: [
           if ('${r['phone']}'.isNotEmpty)

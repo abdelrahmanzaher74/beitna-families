@@ -14,7 +14,7 @@ cd server
 python server.py            # على الجهاز ده بس: http://127.0.0.1:8770
 python server.py --lan      # يفتح للموبايلات اللي على نفس الواي فاي
 python run_tests.py         # كل اختبارات السيرفر
-python demo.py demo-data    # عيلة تجريبية جاهزة، وبعدها: python server.py --data demo-data
+python demo.py --run --open # عيلة خيالية جاهزة للفرجة، بتتمسح لما تقفل السيرفر
 
 cd app
 flutter test                       # بيدوس على كل زرار في كل شاشة. محتاج python على الجهاز

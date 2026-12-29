@@ -1,5 +1,6 @@
 """عيلة تجريبية بتلات أسابيع من الحياة: عشان نشوف التطبيق مليان، ونختبر الشاشات على ردود حقيقية.
 
+python demo.py --run --open        -> فرجة سريعة: بيشغّل السيرفر عليها ويفتح المتصفح، وبتتمسح لما يقفل
 python demo.py فولدر_جديد          -> بيانات تشتغل مع: server.py --data فولدر_جديد
 python demo.py --states ملف.json   -> رد السيرفر لكل واحد (بيستخدمه اختبار التطبيق)
 
@@ -145,7 +146,7 @@ class Demo:
         call("mona", "items_add", items=got)
         for name in ("جزر", "عيش", "منظف أرضيات"):
             call("yousef", "shop_add", name=name)
-        call("omar", "plan_add", title="زيارة تيتة", place="بيت تيتة", note="نجيب معانا الكحك", at=common.ts() + 86400 + 4 * 3600)
+        call("omar", "plan_add", title="زيارة تيتة", place="بيت تيتة", note="نجيب معانا الكحك", every=7, at=common.ts() + 86400 + 4 * 3600)
         plan = self.state("omar")["plans"][-1]["id"]
         call("mona", "plan_vote", id=plan, vote="yes")
         call("yousef", "plan_vote", id=plan, vote="maybe")
@@ -166,7 +167,20 @@ class Demo:
         return next(e["id"] for e in self.state("omar")["entries"][section] if e["title"] == title)
 
 
+def run(options):
+    print("Preparing a made-up family, about 10 seconds...", flush=True)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        d = Demo(folder)
+        with mock.patch.object(common, "now", lambda: d.clock):
+            d.life()
+        d.app.close()
+        print(f"Sign in as demo_omar (owner), demo_mona, demo_yousef or demo_laila. Password: {PASSWORD}", flush=True)
+        server.main(["--data", folder, "--port", "8771", *options])
+
+
 def main():
+    if sys.argv[1:2] == ["--run"]:
+        return run(sys.argv[2:])
     states = sys.argv[1:2] == ["--states"]
     if len(sys.argv) != 2 + states:
         raise SystemExit(__doc__)

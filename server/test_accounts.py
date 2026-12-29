@@ -398,7 +398,7 @@ class JunkBase(Base):
                 "template": "khatma" if part == 1 else "chores", "member_level": 1, "section": "c1", "vote": "yes", "id": 1, "meal": "x", "goal": 3,
                 "ingredients": ["x"], "mood": 1, "minutes": 60, "open_on": f"{time.localtime().tm_year + 1}-01-01", "code": "ramadan", "part": 1,
                 "user": 2, "target": 2, "person": 2, "year": 1990, "days": 5, "label": "x", "role": "member", "levels": {"money": 1}, "status": "yes",
-                "answer": "x", "phone": "1", "note": "x", "notes": "x", "place": "fridge", "points": 1, "min_qty": 1, "enabled": True, "daily": True,
+                "answer": "x", "phone": "1", "every": 7, "once": True, "note": "x", "notes": "x", "place": "fridge", "points": 1, "min_qty": 1, "enabled": True, "daily": True,
                 "items": [{"name": "x", "qty": 1, "unit": "x", "price": 5}], "ids": ["c1"], "photo": "x", "to_shopping": True, "confirm": PW}
         self.call("section_add", good, t)
         real_act = accounts.App.act

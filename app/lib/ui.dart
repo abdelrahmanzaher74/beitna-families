@@ -32,6 +32,10 @@ int daysBetween(DateTime a, DateTime b) =>
     DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
 
 String dateOnly(DateTime d) => '${d.day}/${d.month}/${d.year}';
+
+/// أول جمعة بعد النهاردة
+DateTime nextFriday(DateTime now) => DateTime(now.year, now.month, now.day + (DateTime.friday - now.weekday + 6) % 7 + 1);
+
 String isoDay(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 /// "بكرة"، "بعد 3 أيام"، "متأخر يومين"
@@ -61,6 +65,7 @@ String every(int days) => switch (days) {
       1 => 'كل يوم',
       7 => 'كل أسبوع',
       14 => 'كل أسبوعين',
+      28 => 'كل 4 أسابيع',
       30 => 'كل شهر',
       365 => 'كل سنة',
       _ => 'كل $days يوم',

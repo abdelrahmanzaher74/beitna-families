@@ -76,6 +76,13 @@ class Custom:
         return {s["id"]: BUILTIN[s["id"]][3] if role == "admin" and s["id"] in BUILTIN else s["member_level"] for s in self.sections()}
 
     # ---------- إدارة السيكشنز ----------
+    def managed(self, u):
+        """اللي بيظهر في صفحة الإدارة، حتى المقفول دلوقتي. قسم مخفي عن المسؤول مايظهرش له: اسمه لوحده ممكن يكون مفاجأة"""
+        owner = u["role"] == "owner"
+        rows = self.q("SELECT s.id, s.template, s.title, s.icon, s.enabled, COALESCE(p.level,0) level FROM sections s"
+                      " LEFT JOIN perms p ON p.section=s.id AND p.user=? ORDER BY s.position, s.rowid", u["id"])
+        return [{**r, "edit": owner or level == EDIT} for r in rows if (level := r.pop("level")) or owner]
+
     def section_for(self, u, sid, lv):
         """المسؤول بيدير اللي معاه تعديله بس. صاحب العيلة بيدير الكل."""
         self.need_manager(u)
@@ -111,12 +118,12 @@ class Custom:
 
     def do_section_order(self, u, d, lv, members):
         self.need_manager(u)
-        ids = d.get("ids")
-        have = [s["id"] for s in self.sections()]
-        if not isinstance(ids, list) or sorted(map(str, ids)) != sorted(have):
+        ids, mine = d.get("ids"), [s["id"] for s in self.managed(u)]
+        if not isinstance(ids, list) or sorted(map(str, ids)) != sorted(mine):
             raise ApiError("الترتيب مش كامل")
-        for i, sid in enumerate(ids):
-            self.x("UPDATE sections SET position=? WHERE id=?", i, sid)
+        order = iter(ids)
+        for i, s in enumerate(self.sections()):  # اللي مش ظاهر له بيفضل مكانه
+            self.x("UPDATE sections SET position=? WHERE id=?", i, next(order) if s["id"] in mine else s["id"])
 
     def do_section_delete(self, u, d, lv, members):
         s = self.section_for(u, d.get("id"), lv)

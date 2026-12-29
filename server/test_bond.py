@@ -166,6 +166,38 @@ class PlansTest(BondBase):
         self.assertEqual(self.code("plan_vote", {"id": p["id"], "vote": "yes"}, self.c), 404)
         self.assertEqual(self.code("plan_add", {"title": "x", "at": 1000}, self.a), 400)
 
+    def test_weekly_plan(self):
+        when = lambda *a: int(dt.datetime(*a).timestamp())
+        self.call("plan_add", {"title": "غدا الجمعة", "place": "عند تيتة", "at": when(2027, 1, 8, 14), "every": 7}, self.a)
+        first = self.state(self.a)["plans"][0]
+        self.call("plan_vote", {"id": first["id"], "vote": "yes"}, self.b)
+        self.at(2027, 1, 7, 10)
+        body = lambda t: [n["body"] for n in self.call("notifications?after=0", None, t)["items"] if n["title"] == "بكرة لمّتنا 🎈"]
+        self.assertEqual([body(t) for t in (self.b, self.c)], [["غدا الجمعة"], ["غدا الجمعة. مستنيين ردك"]])
+        self.at(2027, 1, 9, 10)
+        for _ in range(2):  # بتتجدد مرة واحدة، ومن غير ردود الأسبوع اللي فات
+            old, new = self.state(self.a)["plans"]
+        self.assertEqual((old["id"], old["every"], len(old["votes"])), (first["id"], 0, 2))
+        self.assertEqual((new["title"], new["place"], new["at"], new["every"], new["votes"]), ("غدا الجمعة", "عند تيتة", when(2027, 1, 15, 14), 7, {}))
+        self.assertEqual(self.state(self.a)["weeks"][1]["did"]["plans"], 1)
+        # العيلة غابت أربع شهور: ميعاد واحد جاي، في نفس اليوم والساعة حتى بعد التوقيت الصيفي
+        self.at(2027, 5, 12, 10)
+        plan, = self.state(self.a)["plans"]
+        self.assertEqual(plan["at"], when(2027, 5, 14, 14))
+        # إلغاء مرة، وبعدها كل المرات
+        self.call("plan_delete", {"id": plan["id"], "once": True}, self.a)
+        plan, = self.state(self.a)["plans"]
+        self.assertEqual((plan["at"], plan["every"]), (when(2027, 5, 21, 14), 7))
+        self.assertIn("غدا الجمعة. المرة الجاية 21/5/2027", json.dumps(self.call("notifications?after=0", None, self.b), ensure_ascii=False))
+        self.call("plan_delete", {"id": plan["id"]}, self.a)
+        self.at(2027, 6, 30, 10)
+        self.assertEqual(self.state(self.a)["plans"], [])
+        for bad in (1, 5, "7", [7], -7):
+            self.assertEqual(self.code("plan_add", {"title": "x", "at": when(2027, 7, 8, 14), "every": bad}, self.a), 400, bad)
+        for _ in range(50):
+            self.call("plan_add", {"title": "x", "at": when(2027, 7, 8, 14)}, self.a)
+        self.assertEqual(self.code("plan_add", {"title": "x", "at": when(2027, 7, 8, 14)}, self.a), 400)
+
     def test_occasions(self):
         self.call("occasion_save", {"name": "منى", "kind": "birthday", "month": 1, "day": 9, "year": 1980, "person": self.ids[1]}, self.c)
         o = self.state(self.a)["occasions"][0]
@@ -198,6 +230,20 @@ class PlansTest(BondBase):
         self.assertEqual(len(self.state(self.a)["relatives"][0]["calls"]), 1)
         self.call("call_undo", {"id": r["id"]}, self.b)
         self.assertEqual(self.state(self.a)["relatives"][0]["left"], 0)
+
+    def test_what_to_say_on_the_phone(self):
+        for name in ("تيتة", "خالو"):
+            self.call("relative_save", {"name": name, "phone": "", "every_days": 3}, self.a)
+        ask = lambda: {r["name"]: r["ask"] for r in self.state(self.b)["relatives"]}
+        first = ask()
+        self.assertNotEqual(first["تيتة"], first["خالو"])
+        self.next_day(3, 10)
+        self.assertEqual(ask(), first)  # نفس السؤال لحد ما حد يتصل
+        self.assertIn(first["تيتة"], json.dumps(self.call("notifications?after=0", None, self.c), ensure_ascii=False))
+        rid = next(r["id"] for r in self.state(self.b)["relatives"] if r["name"] == "تيتة")
+        self.call("call_add", {"id": rid}, self.b)
+        self.assertNotEqual(ask()["تيتة"], first["تيتة"])
+        self.assertEqual(ask()["خالو"], first["خالو"])
 
     def test_thanks(self):
         self.assertEqual(self.code("thanks_add", {"target": self.ids[0], "text": "x"}, self.a), 400)
@@ -499,10 +545,10 @@ class MorningTest(BondBase):
 
 class IdeasTest(unittest.TestCase):
     def test_bank(self):
-        for bank in (ideas.QUESTIONS, ideas.CHALLENGES, ideas.RAMADAN):
+        for bank in (ideas.QUESTIONS, ideas.CHALLENGES, ideas.RAMADAN, ideas.OPENERS):
             self.assertEqual(len(set(bank)), len(bank))
             self.assertTrue(all(8 < len(x) < 90 for x in bank))
-        self.assertTrue(all(q.endswith("؟") for q in ideas.QUESTIONS + ideas.RAMADAN))
+        self.assertTrue(all(q.endswith("؟") for q in ideas.QUESTIONS + ideas.RAMADAN + ideas.OPENERS))
         self.assertEqual(len(ideas.RAMADAN), 30)
         self.assertGreaterEqual(len(ideas.QUESTIONS), 60)
 

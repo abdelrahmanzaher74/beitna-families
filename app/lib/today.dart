@@ -97,13 +97,15 @@ class TodayPage extends StatelessWidget {
   /// كل اللي ميعاده جه، من كل الأقسام، في مكان واحد
   List<Widget> _todo(BuildContext context) {
     final out = <(int, Widget)>[];
-    void add(int left, String icon, String title, String sub, {VoidCallback? onTap, Widget? trailing}) => out.add((
+    void add(int left, String icon, String title, String sub, {VoidCallback? onTap, Widget? trailing, String? hint}) => out.add((
           left,
           ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Text(icon, style: const TextStyle(fontSize: 26)),
               title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-              subtitle: Text(sub, style: TextStyle(color: left < 0 ? tomato : Colors.black54)),
+              subtitle: Text.rich(TextSpan(text: sub, style: TextStyle(color: left < 0 ? tomato : Colors.black54), children: [
+                if (hint != null) TextSpan(text: '\n$hint', style: const TextStyle(color: teal)),
+              ])),
               trailing: trailing,
               onTap: onTap)
         ));
@@ -124,6 +126,8 @@ class TodayPage extends StatelessWidget {
     for (final r in s.list('relatives')) {
       if (r['left'] <= 0) {
         add(r['left'], '📞', 'كلموا ${r['name']}', 'آخر مكالمة ${lastCall(r)}',
+            hint: 'اسألوا مثلًا: ${r['ask']}',
+            onTap: '${r['phone']}'.isEmpty ? () => goTo(1) : () => dial(context, r['phone']),
             trailing: TextButton(onPressed: () => logCall(context, s, r), child: const Text('اتكلمنا')));
       }
     }

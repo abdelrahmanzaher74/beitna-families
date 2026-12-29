@@ -196,6 +196,24 @@ class SectionsTest(BondBase):
             self.add("notes")
         self.assertEqual(self.code("section_add", {"title": "x", "icon": "x", "template": "notes", "member_level": 1}, self.a), 400)
 
+    def test_admin_manages_what_they_see(self):
+        t = self.invite(self.a, "admin", role="admin")
+        secret, mine = self.add("notes", 0, title="هدية عيد ميلاد"), self.add("list", 1, by=t, title="السفر")
+        self.assertNotIn("هدية عيد ميلاد", json.dumps(self.state(t), ensure_ascii=False))
+        self.assertNotIn("هدية عيد ميلاد", self.raw("invite_create", {"label": "x", "levels": {secret: 1}}, t)[1]["error"])
+        seen = lambda t: [x["id"] for x in self.state(t)["manage"]]
+        self.assertEqual([x for x in seen(self.a) if x not in seen(t)], ["lessons", secret])  # الحصص مقفولة على المسؤول من الأول
+        # بيرتّب اللي شايفه، والمخفي عنه بيفضل مكانه
+        place = seen(self.a).index(secret)
+        want = [mine, *[x for x in seen(t) if x != mine]]
+        self.call("section_order", {"ids": want}, t)
+        self.assertEqual((seen(t), seen(self.a).index(secret)), (want, place))
+        self.assertEqual(self.code("section_order", {"ids": seen(self.a)}, t), 400)
+        # اللي قفله يعرف يفتحه تاني
+        for on in (False, True):
+            s = self.call("section_update", {"id": mine, "enabled": on}, t)["state"]
+            self.assertIn((mine, int(on), True), [(x["id"], x["enabled"], x["edit"]) for x in s["manage"]])
+
 
 if __name__ == "__main__":
     unittest.main()
