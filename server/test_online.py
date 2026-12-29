@@ -35,8 +35,8 @@ ADMIN = "a long admin password"
 
 
 class AdminTest(BondBase):
-    def ask(self, form=None, ticket="", ip="1.1.1.1"):
-        code, headers, body = server.respond(self.app, None, "GET" if form is None else "POST", "/admin",
+    def ask(self, form=None, ticket="", ip="1.1.1.1", at=""):
+        code, headers, body = server.respond(self.app, None, "GET" if form is None else "POST", "/admin" + at,
                                              {"Cookie": f"x=1; {admin.COOKIE}={ticket}"}, urlencode(form or {}).encode(), ip)
         return code, headers, body.decode()
 
@@ -96,6 +96,135 @@ class AdminTest(BondBase):
             self.assertIn(here, body)
         for no in (secret, "<script>", "<b>منى"):
             self.assertNotIn(no, body)
+
+    # ---------- التعديل والمسح ----------
+    def boss(self):
+        admin.set_password(self.app, ADMIN)
+        self.t = self.enter()
+        self.fid = self.app.q("SELECT id FROM families")[0]["id"]
+
+    def do(self, do, who=None, code=200, **more):
+        """زي ما المتصفح بيعمل: يفتح الصفحة، وياخد الفورم اللي فيها، ويبعته"""
+        kind, i = ("family", self.fid) if who is None else ("user", who)
+        seen = self.ask(ticket=self.t, at=f"?{kind}={i}")[2]
+        self.assertIn(f'value="{do}"', seen)
+        key = re.search(r'name="key" value="([0-9a-f]+)"', seen)[1]
+        got, _, body = self.ask({"key": key, kind: i, "do": do, **more}, self.t, at=f"?{kind}={i}")
+        self.assertEqual(got, code, body[-3000:])
+        return body
+
+    def row(self, i):
+        return (self.app.q("SELECT * FROM users WHERE id=?", self.ids[i]) or [None])[0]
+
+    def told(self, t):
+        return [n["body"] for n in self.call("notifications?after=0", None, t)["items"] if n["title"] == "إدارة التطبيق"]
+
+    def test_edit_a_person(self):
+        self.boss()
+        mona = self.ids[1]
+        same = {"name": "mona", "username": "mona", "relation": self.row(1)["relation"] or "", "role": "member"}
+        self.assertIn("مفيش حاجة اتغيرت", self.do("save", mona, **same))
+        self.assertEqual(self.told(self.a), [])
+        body = self.do("save", mona, name="<i>منى</i>", username="Mona.2", relation="mom", role="admin")
+        self.assertNotIn("<i>", body)
+        r = self.row(1)
+        self.assertEqual((r["name"], r["username"], r["relation"], r["role"]), ("<i>منى</i>", "mona.2", "mom", "admin"))
+        news = " ".join(self.told(self.a))
+        for part in ("<i>منى</i>", "مسؤول", "ماما"):
+            self.assertIn(part, news)
+        self.assertNotIn("mona.2", news)  # اسم الدخول لصاحبه بس
+        self.assertIn("mona.2", " ".join(self.told(self.b)))
+        self.call("login", {"username": "mona.2", "password": PW})
+        # الغلط مايغيرش حاجة، ولا نصها
+        self.assertIn("محجوز", self.do("save", mona, 409, name="تاني", username="omar", relation="mom", role="admin"))
+        self.do("save", mona, 400, name="تاني", username="x", relation="mom", role="admin")
+        self.do("save", mona, 400, name="تاني", username="mona.2", relation="mom", role="owner")
+        self.do("save", mona, 400, name="تاني", username="mona.2", relation="boss", role="admin")
+        self.do("save", mona, 400, username="mona.2", relation="mom", role="admin")
+        self.assertEqual(self.row(1), r)
+
+    def test_new_parent_is_no_secret(self):
+        self.boss()
+        self.call("member_relation", {"user": self.ids[2], "relation": "son"}, self.a)
+        self.call("member_relation", {"user": self.ids[0], "relation": "dad"}, self.a)
+        self.call("share_set", {"on": True}, self.c)
+        self.do("save", self.ids[1], name="mona", username="mona", relation="mom", role="member")
+        self.assertTrue(any("مكانك" in n for n in self.news(self.c)))
+
+    def test_reset_and_kick(self):
+        self.boss()
+        for i, t in ((1, self.b), (0, self.a)):  # صاحب العيلة كمان، لأنه ملوش غيرنا لو ضيّع كود الاسترجاع
+            name = self.row(i)["username"]
+            body = self.do("reset", self.ids[i])
+            code = re.search(r"[A-Z2-9]{4}(-[A-Z2-9]{4}){2}", body)[0]
+            self.assertNotIn(code, self.ask(ticket=self.t, at=f"?user={self.ids[i]}")[2])
+            self.assertNotIn(code, "\n".join(self.app.db.iterdump()))
+            self.assertTrue(any("باسورد" in n for n in self.told(t)))
+            self.call("reset", {"username": name, "code": code, "password": "a brand new one"})
+            self.assertEqual(self.code("reset", {"username": name, "code": code, "password": "a brand new one"}), 401)
+        self.do("kick", self.ids[2])
+        self.assertEqual(self.code("state", None, self.c), 401)
+        self.call("login", {"username": "kid", "password": PW})
+
+    def test_remove_a_person(self):
+        self.boss()
+        kid = self.ids[2]
+        self.do("remove", kid, 400, sure="mona")
+        self.do("remove", kid, 400)
+        self.assertTrue(self.row(2))
+        body = self.do("remove", kid, sure=" KID ")
+        self.assertIn("اتمسح", body)
+        self.assertIsNone(self.row(2))
+        self.assertEqual(self.code("state", None, self.c), 401)
+        self.assertTrue(any("اتمسح" in n for n in self.told(self.a)))
+        self.assertEqual(self.ask(ticket=self.t, at=f"?user={kid}")[0], 404)
+        for bad in ("?user=x", "?user=999", "?user=", "?family=../main", "?family=x", "?x=1", "?user=%00"):
+            self.assertIn(self.ask(ticket=self.t, at=bad)[0], (200, 400, 404))
+
+    def test_owner_moves_first(self):
+        self.boss()
+        page = self.ask(ticket=self.t, at=f"?user={self.ids[0]}")[2]
+        self.assertNotIn('value="remove"', page)
+        key = re.search(r'name="key" value="([0-9a-f]+)"', page)[1]
+        for do in ("remove", "crown"):
+            self.assertEqual(self.ask({"key": key, "user": self.ids[0], "do": do, "sure": "omar"}, self.t)[0], 400)
+        self.assertEqual(self.ask({"key": key, "user": self.ids[0], "do": "nothing"}, self.t)[0], 404)
+        self.do("crown", self.ids[1])
+        self.assertEqual([self.row(i)["role"] for i in range(3)], ["admin", "owner", "member"])
+        self.do("remove", self.ids[0], sure="omar")
+        self.assertEqual([m["name"] for m in self.state(self.b)["people"]], ["mona", "kid"])
+
+    def test_family(self):
+        self.boss()
+        other = self.signup("samir", "التانية")["token"]
+        self.do("family_save", name="بيت <b>عمر</b>")
+        self.assertEqual(self.state(self.b)["family"]["name"], "بيت <b>عمر</b>")
+        self.assertTrue(self.told(self.b))
+        f = self.app.path(self.fid)
+        self.do("family_remove", None, 400, sure="بيت")
+        self.assertTrue(f.is_file())
+        body = self.do("family_remove", sure="بيت  <b>عمر</b> ")
+        self.assertIn("samir", body)
+        self.assertFalse(f.exists())
+        for t in (self.a, self.b, self.c):
+            self.assertEqual(self.code("state", None, t), 401)
+        self.state(other)
+        self.assertEqual(self.ask(ticket=self.t, at=f"?family={self.fid}")[0], 404)
+
+    def test_only_the_admin_edits(self):
+        self.boss()
+        page = self.ask(ticket=self.t, at=f"?user={self.ids[2]}")[2]
+        key = re.search(r'name="key" value="([0-9a-f]+)"', page)[1]
+        ask = {"key": key, "user": self.ids[2], "do": "remove", "sure": "kid"}
+        for ticket in ("", "x", self.a):
+            code, _, body = self.ask(ask, ticket)
+            self.assertEqual((code, "omar" in body), (403, False))
+        for bad in ("", "x", "ك", admin.stamp("x")):  # صفحة تانية على النت بتبعت الفورم من متصفحي
+            self.assertEqual(self.ask({**ask, "key": bad}, self.t)[0], 403)
+        self.assertTrue(self.row(2))
+        self.assertNotIn(self.t, page)
+        self.assertNotIn("omar", self.ask(at=f"?user={self.ids[0]}")[2])
+        self.assertEqual(self.ask(ask, self.t)[0], 200)
 
     def test_last_opened(self):
         def last(name="mona"):

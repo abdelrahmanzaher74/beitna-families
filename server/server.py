@@ -60,7 +60,7 @@ def respond(app, web, method, target, headers, raw=b"", ip="?"):
     path, _, query = target.partition("?")
     if path == "/admin":
         try:
-            return admin.page(app, method, headers, raw, ip) or static(web, path)
+            return admin.page(app, method, headers, raw, ip, query) or static(web, path)
         except Exception as e:
             return reply(*broken("admin", e))
     if method == "GET" and not path.startswith("/api/"):

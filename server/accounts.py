@@ -119,11 +119,14 @@ class App:
         return self.open[fid]
 
     # ---------- التسجيل والدخول (من غير حساب) ----------
-    def credentials(self, d):
+    def username(self, d):
         username = text(d, "username", 40).lower()
         if not re.fullmatch(r"[a-z0-9_.]{3,20}", username):
             raise ApiError("اسم المستخدم من 3 لـ 20 حرف إنجليزي أو رقم")
-        pw = self.password(d, "password")
+        return username
+
+    def credentials(self, d):
+        username, pw = self.username(d), self.password(d, "password")
         if pw.lower() == username:
             raise ApiError("الباسورد ماينفعش يبقى زي اسم المستخدم")
         return username, pw
@@ -502,9 +505,12 @@ class App:
             mine = fam.levels(u["id"])
             if any(v > mine[k] for k, v in fam.levels(t["id"]).items()):
                 raise ApiError("العضو ده معاه صلاحيات مش معاك. صاحب العيلة بس اللي يطلّع الكود", 403)
+        return {"code": self.reset_code(t["id"]), "username": t["username"]}
+
+    def reset_code(self, uid):
         code = new_code(3)
-        self.x("INSERT OR REPLACE INTO resets VALUES(?,?,?)", t["id"], code_digest(code), int(time.time()) + DAY)
-        return {"code": code, "username": t["username"]}
+        self.x("INSERT OR REPLACE INTO resets VALUES(?,?,?)", uid, code_digest(code), int(time.time()) + DAY)
+        return code
 
     def remove(self, uid, fid):
         for t in ("sessions", "resets", "recovery"):
