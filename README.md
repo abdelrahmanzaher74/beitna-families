@@ -12,6 +12,23 @@
 
 The family in the screenshots is made up. It comes from `server/demo.py`.
 
+## Try it
+
+You need an Android phone (Android 7.0 or later) and a computer with Python 3.13 or later, both on the same Wi-Fi. The computer runs a made-up family, so you do not have to sign up.
+
+1. On the phone, download **[beitna.apk](https://github.com/abdelrahmanzaher74/beitna-families/releases/latest/download/beitna.apk)** and allow the install. Android may warn you, because the app does not come from the Play Store.
+2. On the computer, run:
+   ```bash
+   git clone https://github.com/abdelrahmanzaher74/beitna-families.git
+   cd beitna-families/server
+   python demo.py --run --lan
+   ```
+   If Windows asks, let Python use the private network.
+3. It prints an address such as `http://192.168.1.5:8771`. Type `192.168.1.5:8771` in the app as the server address (عنوان السيرفر), then tap **عندي حساب** (I have an account).
+4. Sign in with one of the names and the password that the computer shows: `demo_omar` is Dad, `demo_mona` is Mum, `demo_yousef` and `demo_laila` are the children.
+
+The demo family is deleted when you stop the server. Press Ctrl+C to stop it.
+
 ## Features
 
 - **Together:** who is coming to lunch, a daily question whose answers stay hidden until you answer, outings with a vote, reminders to call grandparents, and shared memories

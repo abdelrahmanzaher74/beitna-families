@@ -1,0 +1,37 @@
+name: Release APK
+
+# git tag v0.3.0 && git push origin v0.3.0  -> بيبني beitna.apk ويحطه في صفحة Releases
+# النسخة دي من غير SERVER، فالتطبيق بيسأل عن عنوان السيرفر
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.9
+          cache: true
+      - name: Build the APK
+        run: |
+          cd app
+          flutter build apk --release --no-shrink
+          cp build/app/outputs/flutter-apk/app-release.apk ../beitna.apk
+      - name: Publish the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" beitna.apk
+          --title "Beitna ${GITHUB_REF_NAME#v}"
+          --notes "Trial build for Android 7.0 or later. It asks for a server address when it opens. The README explains how to run the made-up demo family on your own computer."
